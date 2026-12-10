@@ -2,8 +2,8 @@ import Phaser from "phaser";
 import "./style.css";
 
 const TILE = 32;
-const WORLD_WIDTH = 1792;
-const WORLD_HEIGHT = 1344;
+const WORLD_WIDTH = 2240;
+const WORLD_HEIGHT = 1600;
 const SAVE_KEY = "wanderlight-valley-v1";
 const RIVER_WIDTH = 40;
 const riverPoints = [
@@ -16,6 +16,7 @@ const riverPoints = [
   { x: 1010, y: 960 },
   { x: 940, y: 1110 },
   { x: 980, y: 1420 },
+  { x: 1050, y: 1580 },
 ];
 
 const landmarks = [
@@ -25,12 +26,20 @@ const landmarks = [
   { name: "Bluebell Hollow", note: "A soft place beneath the old trees", x: 420, y: 1050 },
   { name: "Elderhush Ruins", note: "Stonework slowly returning to green", x: 1390, y: 970 },
   { name: "High Fern Lookout", note: "A long view over the valley", x: 1420, y: 300 },
+  { name: "Hearthlight Orchard", note: "Old fruit trees lean into the sun", x: 1875, y: 370 },
+  { name: "Reedwhisper Pool", note: "The reeds keep the water's quiet", x: 1840, y: 1260 },
+  { name: "Foxglove Ridge", note: "A little hill above the southern path", x: 700, y: 1410 },
 ];
 
 const keepPlaces = [
-  { x: 600, y: 610, title: "Trail lantern", message: "You left a little flower by the lantern." },
-  { x: 840, y: 680, title: "Village well", message: "A quiet wish rests beside the old well." },
-  { x: 1382, y: 981, title: "Moss-covered stone", message: "A tiny bloom now grows among the ruins." },
+  { x: 600, y: 610, title: "Leave a flower", kind: "flower", message: "You left a little flower by the lantern." },
+  { x: 840, y: 680, title: "Leave a flower", kind: "flower", message: "A quiet wish rests beside the old well." },
+  { x: 1382, y: 981, title: "Leave a flower", kind: "flower", message: "A tiny bloom now grows among the ruins." },
+  { x: 910, y: 720, title: "Warm the doorstep", kind: "home", message: "A little warmth stays by the village door." },
+  { x: 1420, y: 315, title: "Rest at the lookout", kind: "rest", message: "You left a soft place to pause above the valley." },
+  { x: 1850, y: 420, title: "Leave an orchard light", kind: "light", message: "A small light glows beneath the old trees." },
+  { x: 1810, y: 1300, title: "Remember the pool", kind: "memory", message: "A quiet memory rests beside the reeds." },
+  { x: 610, y: 1250, title: "Rest on the ridge", kind: "rest", message: "The ridge keeps a little room for resting." },
 ];
 
 const paths = [
@@ -40,19 +49,32 @@ const paths = [
   [{ x: 690, y: 640 }, { x: 610, y: 500 }, { x: 510, y: 430 }, { x: 420, y: 350 }],
   [{ x: 690, y: 640 }, { x: 560, y: 795 }, { x: 485, y: 930 }, { x: 420, y: 1050 }],
   [{ x: 1170, y: 660 }, { x: 1290, y: 515 }, { x: 1370, y: 395 }, { x: 1420, y: 300 }],
+  [{ x: 1420, y: 300 }, { x: 1550, y: 250 }, { x: 1690, y: 265 }, { x: 1795, y: 330 }, { x: 1875, y: 370 }],
+  [{ x: 1380, y: 950 }, { x: 1510, y: 1005 }, { x: 1640, y: 1080 }, { x: 1770, y: 1170 }, { x: 1840, y: 1260 }],
+  [{ x: 420, y: 1050 }, { x: 460, y: 1190 }, { x: 560, y: 1310 }, { x: 700, y: 1410 }, { x: 835, y: 1490 }],
 ];
 
 const buildings = [
   { x: 760, y: 632, key: "cottage", radius: 32 },
   { x: 875, y: 622, key: "cottage-moss", radius: 31 },
   { x: 817, y: 748, key: "cottage", radius: 31 },
+  { x: 1770, y: 455, key: "cottage-moss", radius: 31 },
+  { x: 1940, y: 490, key: "cottage", radius: 32 },
 ];
 
 const interactions = keepPlaces;
 const visitedPlaces = new Set();
-const rememberedFlowers = [];
+const rememberedTraces = [];
 const obstacles = [];
 const touchInput = { up: false, down: false, left: false, right: false, stroll: false };
+const characterPalettes = [
+  { id: "fern", coat: "#466c62", highlight: "#527c70", trim: "#e1c077", hair: "#493d36", skin: "#e4b98e", trousers: "#473f38" },
+  { id: "blue", coat: "#4b5e79", highlight: "#6b7896", trim: "#e4cf91", hair: "#584b43", skin: "#e4b98e", trousers: "#484653" },
+  { id: "rose", coat: "#805c64", highlight: "#a17776", trim: "#edce8f", hair: "#58463b", skin: "#e4b98e", trousers: "#554640" },
+  { id: "moss", coat: "#697248", highlight: "#89935b", trim: "#e5c986", hair: "#433e35", skin: "#e4b98e", trousers: "#4b493c" },
+];
+const traceKinds = new Set(["flower", "rest", "light", "memory", "home"]);
+const defaultIdentity = { name: "", palette: "fern", mood: "long-way" };
 
 function randomGenerator(seed) {
   let value = seed >>> 0;
@@ -110,6 +132,53 @@ function addCanvasTexture(scene, key, canvas) {
   scene.textures.addCanvas(key, canvas);
 }
 
+function addCharacterTexture(scene, key, palette) {
+  const texture = scene.textures.addCanvas(key, makePlayerCanvas(palette));
+  texture.remove("__BASE");
+  for (let row = 0; row < 4; row += 1) {
+    for (let frame = 0; frame < 3; frame += 1) {
+      texture.add(row * 3 + frame, 0, frame * 24, row * 32, 24, 32);
+    }
+  }
+}
+
+function makeWildlifeCanvas(kind) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 48;
+  canvas.height = 24;
+  const context = canvas.getContext("2d");
+  for (let frame = 0; frame < 2; frame += 1) {
+    const offset = frame * 24;
+    if (kind === "bird") {
+      context.fillStyle = "rgba(35, 51, 40, .25)";
+      context.fillRect(offset + 4, 17, 15, 2);
+      context.fillStyle = "#526a58";
+      context.fillRect(offset + 6, 9 + frame, 11, 6);
+      context.fillRect(offset + 14, 7, 6, 6);
+      context.fillStyle = "#7b9270";
+      context.fillRect(offset + 8, 8 + frame, 7, 5);
+      context.fillStyle = "#d39b63";
+      context.fillRect(offset + 19, 9, 3, 2);
+      context.fillRect(offset + 9, 15, 2, 3);
+      context.fillRect(offset + 15, 15, 2, 3);
+    } else {
+      context.fillStyle = "rgba(35, 51, 40, .22)";
+      context.fillRect(offset + 3, 19, 17, 2);
+      context.fillStyle = "#d8d1b6";
+      context.fillRect(offset + 5, 11 - frame, 12, 8);
+      context.fillRect(offset + 13, 8 - frame, 7, 7);
+      context.fillRect(offset + 14, 3 - frame, 3, 8);
+      context.fillRect(offset + 18, 5 - frame, 2, 7);
+      context.fillStyle = "#f0e8d2";
+      context.fillRect(offset + 5, 12 - frame, 5, 5);
+      context.fillStyle = "#9e745a";
+      context.fillRect(offset + 18, 10 - frame, 1, 1);
+      context.fillRect(offset + 2, 12 - frame, 4, 4);
+    }
+  }
+  return canvas;
+}
+
 function drawGroundCanvas() {
   const canvas = document.createElement("canvas");
   canvas.width = WORLD_WIDTH;
@@ -123,7 +192,11 @@ function drawGroundCanvas() {
   for (let y = 0; y < WORLD_HEIGHT; y += TILE) {
     for (let x = 0; x < WORLD_WIDTH; x += TILE) {
       let shade = grass[Math.floor(random() * grass.length)];
-      const inMeadow = Math.hypot(x - 420, y - 350) < 225 || Math.hypot(x - 420, y - 1050) < 180;
+      const inMeadow = Math.hypot(x - 420, y - 350) < 225 ||
+        Math.hypot(x - 420, y - 1050) < 180 ||
+        Math.hypot(x - 1875, y - 370) < 170 ||
+        Math.hypot(x - 1840, y - 1260) < 170 ||
+        Math.hypot(x - 700, y - 1410) < 145;
       if (inMeadow && random() < 0.62) shade = random() < 0.5 ? "#91ad73" : "#8eaa6e";
       if (x > 1450 && y > 780 && random() < 0.24) shade = "#789362";
       context.fillStyle = shade;
@@ -216,7 +289,36 @@ function drawGroundCanvas() {
   drawWell(context, 840, 680);
   drawRuins(context, 1390, 970);
   drawSign(context, 1095, 658);
+  drawBench(context, 1420, 315);
+  drawBench(context, 1850, 420);
+  drawBench(context, 1810, 1300);
+  drawOrchard(context, random);
   return canvas;
+}
+
+function drawBench(context, x, y) {
+  context.fillStyle = "rgba(45, 59, 41, .2)";
+  context.fillRect(x - 17, y + 5, 36, 7);
+  context.fillStyle = "#735c40";
+  context.fillRect(x - 15, y - 4, 30, 5);
+  context.fillStyle = "#b08a5b";
+  context.fillRect(x - 14, y - 7, 28, 4);
+  context.fillRect(x - 12, y + 1, 3, 8);
+  context.fillRect(x + 9, y + 1, 3, 8);
+}
+
+function drawOrchard(context, random) {
+  const fruit = ["#c86d4d", "#e0ae5b", "#d67b53"];
+  for (let index = 0; index < 85; index += 1) {
+    const x = 1700 + random() * 360;
+    const y = 235 + random() * 300;
+    if (paths.some((path) => distanceFromPath(x, y, path) < 46)) continue;
+    if (Math.hypot(x - 1875, y - 370) < 48) continue;
+    context.fillStyle = fruit[index % fruit.length];
+    context.fillRect(Math.round(x / 4) * 4, Math.round(y / 4) * 4, 3, 3);
+    context.fillStyle = "#6f8b58";
+    context.fillRect(Math.round(x / 4) * 4 + 1, Math.round(y / 4) * 4 - 2, 1, 2);
+  }
 }
 
 function drawBridge(context) {
@@ -334,7 +436,9 @@ function makeTreeCanvas(variant) {
   const context = canvas.getContext("2d");
   const crowns = variant === 0
     ? ["#3e6349", "#507952", "#60875a", "#759660"]
-    : ["#42664c", "#587c51", "#6a8857", "#809763"];
+    : variant === 2
+      ? ["#4c6947", "#668454", "#81985d", "#a3a568"]
+      : ["#42664c", "#587c51", "#6a8857", "#809763"];
   context.fillStyle = "rgba(34, 52, 39, .2)";
   context.fillRect(7, 49, 36, 8);
   context.fillStyle = "#684e38";
@@ -357,6 +461,13 @@ function makeTreeCanvas(variant) {
   context.fillStyle = "rgba(35, 69, 48, .55)";
   context.fillRect(31, 26, 7, 10);
   context.fillRect(26, 39, 8, 4);
+  if (variant === 2) {
+    context.fillStyle = "#d87555";
+    context.fillRect(13, 30, 3, 3);
+    context.fillRect(30, 21, 3, 3);
+    context.fillStyle = "#e6bd68";
+    context.fillRect(22, 35, 3, 3);
+  }
   return canvas;
 }
 
@@ -397,7 +508,7 @@ function makeCottageCanvas(mossRoof = false) {
   return canvas;
 }
 
-function makePlayerCanvas() {
+function makePlayerCanvas(palette = characterPalettes[0]) {
   const frameWidth = 24;
   const frameHeight = 32;
   const canvas = document.createElement("canvas");
@@ -413,11 +524,11 @@ function makePlayerCanvas() {
     for (let frame = 0; frame < 3; frame += 1) {
       const step = frame === 1 ? 2 : frame === 2 ? -1 : 0;
       pixel(frame, row, 5, 27, 14, 3, "rgba(36, 49, 39, .35)");
-      pixel(frame, row, 8, 6, 9, 9, "#e4b98e");
-      pixel(frame, row, 7, 5, 11, 7, "#493d36");
-      pixel(frame, row, 9, 3, 8, 5, "#55463d");
-      pixel(frame, row, 7, 9, 3, 5, "#5a4638");
-      pixel(frame, row, 15, 9, 3, 4, "#5a4638");
+      pixel(frame, row, 8, 6, 9, 9, palette.skin);
+      pixel(frame, row, 7, 5, 11, 7, palette.hair);
+      pixel(frame, row, 9, 3, 8, 5, palette.hair);
+      pixel(frame, row, 7, 9, 3, 5, palette.hair);
+      pixel(frame, row, 15, 9, 3, 4, palette.hair);
       if (row === 0) {
         pixel(frame, row, 10, 10, 1, 1, "#493d36");
         pixel(frame, row, 15, 10, 1, 1, "#493d36");
@@ -425,16 +536,16 @@ function makePlayerCanvas() {
         const eyeX = row === 1 ? 15 : 8;
         pixel(frame, row, eyeX, 10, 1, 1, "#493d36");
       }
-      pixel(frame, row, 7, 14, 11, 10, "#466c62");
-      pixel(frame, row, 7, 15, 11, 3, "#527c70");
-      pixel(frame, row, 6, 16, 2, 6, "#e0b48a");
-      pixel(frame, row, 17, 16, 2, 6, "#e0b48a");
-      pixel(frame, row, 8, 21, 9, 3, "#c98f64");
-      pixel(frame, row, 8 + (row === 1 ? 1 : 0), 23 + step, 4, 5 - Math.abs(step), "#473f38");
-      pixel(frame, row, 13 + (row === 2 ? -1 : 0), 23 - step, 4, 5 + Math.abs(step), "#55483b");
+      pixel(frame, row, 7, 14, 11, 10, palette.coat);
+      pixel(frame, row, 7, 15, 11, 3, palette.highlight);
+      pixel(frame, row, 6, 16, 2, 6, palette.skin);
+      pixel(frame, row, 17, 16, 2, 6, palette.skin);
+      pixel(frame, row, 8, 21, 9, 3, palette.trim);
+      pixel(frame, row, 8 + (row === 1 ? 1 : 0), 23 + step, 4, 5 - Math.abs(step), palette.trousers);
+      pixel(frame, row, 13 + (row === 2 ? -1 : 0), 23 - step, 4, 5 + Math.abs(step), palette.trousers);
       pixel(frame, row, 7, 28 + Math.max(0, step), 6, 2, "#c79669");
       pixel(frame, row, 13, 28 + Math.max(0, -step), 6, 2, "#c79669");
-      pixel(frame, row, 8, 14, 9, 2, "#e1c077");
+      pixel(frame, row, 8, 14, 9, 2, palette.trim);
     }
   }
   return canvas;
@@ -443,45 +554,66 @@ function makePlayerCanvas() {
 function readProgress() {
   try {
     const value = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
-    if (!value || value.version !== 1) return { x: 690, y: 670, visited: [], flowers: [] };
+    if (!value || ![1, 2].includes(value.version)) {
+      return { x: 690, y: 670, visited: [], traces: [], identity: { ...defaultIdentity } };
+    }
     const visited = Array.isArray(value.visited)
       ? value.visited.filter((name) => landmarks.some((place) => place.name === name))
       : [];
-    const flowers = Array.isArray(value.flowers)
-      ? value.flowers.filter((flower) =>
-          flower &&
-          Number.isFinite(flower.x) &&
-          Number.isFinite(flower.y) &&
-          flower.x >= 0 &&
-          flower.x <= WORLD_WIDTH &&
-          flower.y >= 0 &&
-          flower.y <= WORLD_HEIGHT,
-        ).slice(-24)
+    const savedTraces = Array.isArray(value.traces) ? value.traces : [];
+    const legacyFlowers = Array.isArray(value.flowers)
+      ? value.flowers.map((flower) => ({ ...flower, kind: "flower" }))
       : [];
+    const traces = [...legacyFlowers, ...savedTraces]
+      .filter((trace) =>
+        trace &&
+        traceKinds.has(trace.kind) &&
+        Number.isFinite(trace.x) &&
+        Number.isFinite(trace.y) &&
+        trace.x >= 0 &&
+        trace.x <= WORLD_WIDTH &&
+        trace.y >= 0 &&
+        trace.y <= WORLD_HEIGHT,
+      )
+      .map(({ x, y, kind }) => ({ x, y, kind }))
+      .slice(-40);
+    const savedIdentity = value.identity && typeof value.identity === "object" ? value.identity : {};
+    const palette = characterPalettes.some((option) => option.id === savedIdentity.palette)
+      ? savedIdentity.palette
+      : defaultIdentity.palette;
+    const identity = {
+      name: typeof savedIdentity.name === "string" ? savedIdentity.name.trim().slice(0, 16) : "",
+      palette,
+      mood: ["long-way", "bird-friend", "river-listener"].includes(savedIdentity.mood)
+        ? savedIdentity.mood
+        : defaultIdentity.mood,
+    };
     return {
       x: Number.isFinite(value.x) ? Phaser.Math.Clamp(value.x, 40, WORLD_WIDTH - 40) : 690,
       y: Number.isFinite(value.y) ? Phaser.Math.Clamp(value.y, 150, WORLD_HEIGHT - 40) : 670,
       visited,
-      flowers,
+      traces,
+      identity,
     };
   } catch (error) {
     console.warn("Wanderlight memories could not be loaded.", error);
-    return { x: 690, y: 670, visited: [], flowers: [] };
+    return { x: 690, y: 670, visited: [], traces: [], identity: { ...defaultIdentity } };
   }
 }
 
 const progress = readProgress();
 for (const place of progress.visited) visitedPlaces.add(place);
-for (const flower of progress.flowers) rememberedFlowers.push(flower);
+for (const trace of progress.traces) rememberedTraces.push(trace);
 
 function saveProgress(x, y) {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      version: 1,
+      version: 2,
       x: Math.round(x),
       y: Math.round(y),
       visited: [...visitedPlaces],
-      flowers: rememberedFlowers.slice(-24),
+      traces: rememberedTraces.slice(-40),
+      identity: progress.identity,
     }));
   } catch (error) {
     console.warn("Wanderlight memories could not be saved.", error);
@@ -576,8 +708,13 @@ class ValleyScene extends Phaser.Scene {
     this.mapClock = 0;
     this.toastClock = 0;
     this.waterClock = 0;
+    this.environmentClock = 0;
     this.lastMapPosition = { x: -1, y: -1 };
     this.currentInteraction = null;
+    this.traceObjects = [];
+    this.audioContext = null;
+    this.audioGain = null;
+    this.audioEnabled = false;
   }
 
   create() {
@@ -588,7 +725,9 @@ class ValleyScene extends Phaser.Scene {
     this.createTrees();
     this.createKeepsakes();
     this.createCharacter();
+    this.createAmbientLife();
     this.createWaterGlints();
+    this.createAtmosphere();
     this.createControls();
     this.createMap();
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
@@ -600,7 +739,7 @@ class ValleyScene extends Phaser.Scene {
     this.updateHud();
     this.drawMap(true);
     document.querySelector("#loading").classList.add("is-gone");
-    window.addEventListener("pagehide", this.saveOnExit);
+    window.addEventListener("pagehide", this.saveOnExit, { once: true });
   }
 
   createLandmarks() {
@@ -657,13 +796,17 @@ class ValleyScene extends Phaser.Scene {
   createTrees() {
     addCanvasTexture(this, "tree-fern", makeTreeCanvas(0));
     addCanvasTexture(this, "tree-willow", makeTreeCanvas(1));
+    addCanvasTexture(this, "tree-orchard", makeTreeCanvas(2));
     const random = randomGenerator(92317);
     const treeImages = [];
     for (let y = 100; y < WORLD_HEIGHT - 80; y += 61) {
       for (let x = 40; x < WORLD_WIDTH - 40; x += 67) {
         const jitterX = x + (random() - 0.5) * 37;
         const jitterY = y + (random() - 0.5) * 32;
-        const grove = jitterX < 690 && jitterY < 850
+        const inOrchard = Math.hypot(jitterX - 1875, jitterY - 370) < 225;
+        const grove = inOrchard
+          ? 0.2
+          : jitterX < 690 && jitterY < 850
           ? 0.48
           : jitterX > 1320 && jitterY > 690
             ? 0.39
@@ -675,11 +818,18 @@ class ValleyScene extends Phaser.Scene {
         if (random() > grove) continue;
         const inVillage = Math.hypot(jitterX - 820, jitterY - 675) < 155;
         const inMeadow = Math.hypot(jitterX - 420, jitterY - 350) < 145 ||
-          Math.hypot(jitterX - 420, jitterY - 1050) < 120;
+          Math.hypot(jitterX - 420, jitterY - 1050) < 120 ||
+          Math.hypot(jitterX - 1875, jitterY - 370) < 85 ||
+          Math.hypot(jitterX - 1840, jitterY - 1260) < 95 ||
+          Math.hypot(jitterX - 700, jitterY - 1410) < 80;
         const nearPath = paths.some((path) => distanceFromPath(jitterX, jitterY, path) < 48);
         if (inVillage || inMeadow || nearPath || distanceFromRiver(jitterX, jitterY) < 72) continue;
         if (buildings.some((building) => Math.hypot(building.x - jitterX, building.y - jitterY) < 85)) continue;
-        const key = random() < 0.48 ? "tree-fern" : "tree-willow";
+        const key = inOrchard
+          ? "tree-orchard"
+          : random() < 0.48
+            ? "tree-fern"
+            : "tree-willow";
         const tree = this.add.image(jitterX, jitterY, key)
           .setOrigin(0.5, 0.86)
           .setDepth(jitterY);
@@ -691,23 +841,65 @@ class ValleyScene extends Phaser.Scene {
   }
 
   createKeepsakes() {
-    for (const flower of rememberedFlowers) this.drawKeepsake(flower.x, flower.y, false);
+    this.traceObjects = rememberedTraces.map((trace) => ({
+      trace,
+      object: this.drawKeepsake(trace, false),
+    }));
   }
 
-  drawKeepsake(x, y, animate = true) {
+  drawKeepsake(trace, animate = true) {
+    const { x, y, kind } = trace;
     const bloom = this.add.graphics().setDepth(y + 1);
-    bloom.fillStyle(0x4e704a, 1);
-    bloom.fillRect(x - 1, y - 3, 2, 9);
-    bloom.fillStyle(0x71915a, 1);
-    bloom.fillRect(x - 5, y + 1, 4, 2);
-    bloom.fillRect(x + 1, y + 3, 4, 2);
-    bloom.fillStyle(animate ? 0xf0c77e : 0xe9c680, 1);
-    bloom.fillRect(x - 4, y - 7, 3, 3);
-    bloom.fillRect(x + 2, y - 7, 3, 3);
-    bloom.fillRect(x - 1, y - 10, 3, 3);
-    bloom.fillRect(x - 1, y - 4, 3, 3);
-    bloom.fillStyle(0xf7e5aa, 1);
-    bloom.fillRect(x, y - 6, 2, 2);
+    if (kind === "flower") {
+      bloom.fillStyle(0x4e704a, 1);
+      bloom.fillRect(x - 1, y - 3, 2, 9);
+      bloom.fillStyle(0x71915a, 1);
+      bloom.fillRect(x - 5, y + 1, 4, 2);
+      bloom.fillRect(x + 1, y + 3, 4, 2);
+      bloom.fillStyle(animate ? 0xf0c77e : 0xe9c680, 1);
+      bloom.fillRect(x - 4, y - 7, 3, 3);
+      bloom.fillRect(x + 2, y - 7, 3, 3);
+      bloom.fillRect(x - 1, y - 10, 3, 3);
+      bloom.fillRect(x - 1, y - 4, 3, 3);
+      bloom.fillStyle(0xf7e5aa, 1);
+      bloom.fillRect(x, y - 6, 2, 2);
+    } else if (kind === "light") {
+      bloom.fillStyle(0x554634, 1);
+      bloom.fillRect(x - 2, y - 7, 4, 13);
+      bloom.fillStyle(0x9d7850, 1);
+      bloom.fillRect(x - 5, y - 11, 10, 8);
+      bloom.fillStyle(0xf4d184, 1);
+      bloom.fillRect(x - 2, y - 9, 4, 4);
+      bloom.fillStyle(0x738a58, 1);
+      bloom.fillRect(x - 6, y + 5, 12, 2);
+    } else if (kind === "rest") {
+      bloom.fillStyle(0x6a5540, 1);
+      bloom.fillRect(x - 7, y + 2, 15, 3);
+      bloom.fillRect(x - 6, y - 3, 3, 8);
+      bloom.fillRect(x + 5, y - 3, 3, 8);
+      bloom.fillStyle(0xd7c59a, 1);
+      bloom.fillRect(x - 5, y - 2, 11, 4);
+      bloom.fillStyle(0xe4c783, 1);
+      bloom.fillRect(x - 4, y - 5, 6, 3);
+    } else if (kind === "home") {
+      bloom.fillStyle(0x8c6846, 1);
+      bloom.fillRect(x - 7, y - 6, 14, 11);
+      bloom.fillRect(x - 9, y - 8, 18, 3);
+      bloom.fillStyle(0xf2d89a, 1);
+      bloom.fillRect(x - 4, y - 3, 3, 4);
+      bloom.fillRect(x + 2, y - 3, 3, 4);
+      bloom.fillStyle(0x4e704a, 1);
+      bloom.fillRect(x - 2, y + 3, 4, 3);
+    } else {
+      bloom.fillStyle(0x607a68, 1);
+      bloom.fillRect(x - 7, y + 2, 5, 3);
+      bloom.fillRect(x + 2, y - 1, 5, 3);
+      bloom.fillStyle(0xd9d3b9, 1);
+      bloom.fillRect(x - 4, y - 4, 4, 3);
+      bloom.fillRect(x + 1, y - 7, 4, 3);
+      bloom.fillStyle(0xd8bd79, 1);
+      bloom.fillRect(x - 1, y - 1, 2, 2);
+    }
     if (animate) {
       this.tweens.add({
         targets: bloom,
@@ -718,22 +910,19 @@ class ValleyScene extends Phaser.Scene {
         onComplete: () => bloom.setAlpha(1),
       });
     }
+    return bloom;
   }
 
   createCharacter() {
-    const playerCanvas = makePlayerCanvas();
-    const texture = this.textures.addCanvas("wanderer", playerCanvas);
-    texture.remove("__BASE");
-    for (let row = 0; row < 4; row += 1) {
-      for (let frame = 0; frame < 3; frame += 1) {
-        const index = row * 3 + frame;
-        texture.add(index, 0, frame * 24, row * 32, 24, 32);
-      }
+    for (const palette of characterPalettes) {
+      addCharacterTexture(this, `wanderer-${palette.id}`, palette);
     }
-    this.player = this.add.image(progress.x, progress.y, "wanderer", 0)
+    const palette = characterPalettes.find((option) => option.id === progress.identity.palette) || characterPalettes[0];
+    this.player = this.add.image(progress.x, progress.y, `wanderer-${palette.id}`, 0)
       .setOrigin(0.5, 0.8)
       .setDepth(progress.y + 12);
     this.player.setScale(1.05);
+    this.syncIdentityControls();
     this.keys = this.input.keyboard.addKeys({
       up: "W",
       left: "A",
@@ -751,6 +940,131 @@ class ValleyScene extends Phaser.Scene {
     this.input.keyboard.on("keydown-MINUS", () => this.adjustZoom(-0.1));
     this.input.on("wheel", (_pointer, _objects, _dx, dy) => this.adjustZoom(dy < 0 ? 0.08 : -0.08));
     this.createPinchZoom();
+  }
+
+  createAmbientLife() {
+    for (const kind of ["bird", "rabbit"]) {
+      const texture = this.textures.addCanvas(`wildlife-${kind}`, makeWildlifeCanvas(kind));
+      texture.remove("__BASE");
+      texture.add(0, 0, 0, 0, 24, 24);
+      texture.add(1, 0, 24, 0, 24, 24);
+    }
+
+    const villagers = [
+      { x: 810, y: 680, palette: characterPalettes[1], radiusX: 44, radiusY: 15 },
+      { x: 900, y: 700, palette: characterPalettes[2], radiusX: 28, radiusY: 12 },
+      { x: 770, y: 730, palette: characterPalettes[3], radiusX: 34, radiusY: 10 },
+    ];
+    for (const villager of villagers) {
+      addCharacterTexture(this, `villager-${villager.palette.id}`, villager.palette);
+    }
+
+    const life = [
+      { kind: "bird", x: 430, y: 380, radiusX: 52, radiusY: 27, speed: 0.00055 },
+      { kind: "bird", x: 510, y: 300, radiusX: 39, radiusY: 22, speed: 0.00042 },
+      { kind: "bird", x: 1870, y: 310, radiusX: 58, radiusY: 30, speed: 0.00048 },
+      { kind: "bird", x: 710, y: 1390, radiusX: 45, radiusY: 20, speed: 0.00052 },
+      { kind: "rabbit", x: 515, y: 1080, radiusX: 25, radiusY: 10, speed: 0.00024 },
+      { kind: "rabbit", x: 1940, y: 1265, radiusX: 32, radiusY: 12, speed: 0.0002 },
+      { kind: "rabbit", x: 1790, y: 390, radiusX: 26, radiusY: 9, speed: 0.00023 },
+      ...villagers.map((villager) => ({
+        ...villager,
+        kind: "villager",
+        speed: 0.00022,
+      })),
+    ];
+
+    this.ambientLife = life.map((creature, index) => {
+      const key = creature.kind === "villager"
+        ? `villager-${creature.palette.id}`
+        : `wildlife-${creature.kind}`;
+      const sprite = this.add.image(creature.x, creature.y, key, 0)
+        .setOrigin(0.5, creature.kind === "villager" ? 0.8 : 0.75)
+        .setDepth(creature.y + 20);
+      sprite.setScale(creature.kind === "villager" ? 0.86 : 0.8);
+      return {
+        ...creature,
+        sprite,
+        phase: index * 1.73,
+        previousX: creature.x,
+        previousY: creature.y,
+      };
+    });
+  }
+
+  updateAmbientLife(time) {
+    for (const creature of this.ambientLife) {
+      const angle = time * creature.speed + creature.phase;
+      const x = creature.x + Math.cos(angle) * creature.radiusX;
+      const hop = creature.kind === "rabbit" ? Math.abs(Math.sin(angle * 2.4)) * 4 : 0;
+      const y = creature.y + Math.sin(angle * 0.72) * creature.radiusY - hop;
+      creature.sprite.setPosition(x, y).setDepth(y + 20);
+      if (creature.kind === "villager") {
+        const dx = x - creature.previousX;
+        const dy = y - creature.previousY;
+        const facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : (dy < 0 ? 3 : 0);
+        const frame = Math.floor(time / 260 + creature.phase) % 3;
+        creature.sprite.setFrame(facing * 3 + frame);
+        creature.previousX = x;
+        creature.previousY = y;
+      } else {
+        creature.sprite.setFrame(Math.floor(time / (creature.kind === "bird" ? 360 : 560) + creature.phase) % 2);
+      }
+    }
+  }
+
+  createAtmosphere() {
+    this.atmosphere = this.add.graphics()
+      .setScrollFactor(0)
+      .setDepth(2000)
+      .setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.weatherLayer = this.add.graphics().setScrollFactor(0).setDepth(2001);
+    this.weatherLabel = document.querySelector("#weather-readout");
+    this.weatherText = "";
+  }
+
+  updateAtmosphere(time) {
+    const phase = time / 180000 * Math.PI * 2 + Math.PI / 2;
+    const daylight = 0.5 + 0.5 * Math.sin(phase);
+    const night = 1 - daylight;
+    const dusk = 1 - Math.min(1, Math.abs(daylight - 0.5) * 2);
+    const red = Math.round(255 + (145 - 255) * night);
+    const green = Math.round(250 + (164 - 250) * night);
+    const blue = Math.round(224 + (198 - 224) * night);
+    const tint = (red << 16) | (green << 8) | blue;
+    const width = this.scale.gameSize.width;
+    const height = this.scale.gameSize.height;
+    this.atmosphere.clear();
+    this.atmosphere.fillStyle(tint, night * 0.16 + dusk * 0.025);
+    this.atmosphere.fillRect(0, 0, width, height);
+
+    const weatherIndex = Math.floor(time / 52000) % 4;
+    const weather = ["A LITTLE BREEZE", "SOFT MIST", "GENTLE RAIN", "A LITTLE BREEZE"][weatherIndex];
+    this.weatherLayer.clear();
+    if (weatherIndex === 2) {
+      this.weatherLayer.lineStyle(1, 0xd9e6d6, 0.19);
+      for (let index = 0; index < 24; index += 1) {
+        const x = (index * 97 + time * 0.035) % width;
+        const y = (index * 137 + time * 0.12) % height;
+        this.weatherLayer.lineBetween(x, y, x - 4, y + 9);
+      }
+    } else if (night > 0.62) {
+      this.weatherLayer.fillStyle(0xf0dda0, 0.65);
+      for (let index = 0; index < 14; index += 1) {
+        const x = (index * 113 + time * (0.008 + index % 3 * 0.002)) % width;
+        const y = (index * 79 + Math.sin(time / 480 + index) * 15 + height * 0.18) % height;
+        this.weatherLayer.fillRect(x, y, 2, 2);
+      }
+    } else if (weatherIndex === 1) {
+      this.weatherLayer.fillStyle(0xe4e7d2, 0.035);
+      this.weatherLayer.fillRect(0, height * 0.7, width, height * 0.3);
+    }
+
+    const label = `${weather} · ${night > 0.65 ? "EVENING LIGHT" : daylight < 0.32 ? "EARLY LIGHT" : "DAYLIGHT"}`;
+    if (label !== this.weatherText) {
+      this.weatherText = label;
+      this.weatherLabel.textContent = label;
+    }
   }
 
   createPinchZoom() {
@@ -821,6 +1135,22 @@ class ValleyScene extends Phaser.Scene {
     wander.addEventListener("pointercancel", () => setStroll(false));
     wander.addEventListener("lostpointercapture", () => setStroll(false));
     document.querySelector("#interact-button").addEventListener("click", () => this.interact());
+    document.querySelector("#customize-toggle").addEventListener("click", () => {
+      const panel = document.querySelector("#customize-panel");
+      panel.hidden = !panel.hidden;
+      document.querySelector("#customize-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) document.querySelector("#identity-name").focus();
+    });
+    document.querySelectorAll("[data-palette]").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelector("#identity-palette").value = button.dataset.palette;
+        this.updateIdentity(true);
+      });
+    });
+    document.querySelector("#identity-name").addEventListener("input", () => this.updateIdentity());
+    document.querySelector("#identity-mood").addEventListener("change", () => this.updateIdentity(true));
+    document.querySelector("#undo-trace").addEventListener("click", () => this.undoLastTrace());
+    document.querySelector("#sound-toggle").addEventListener("click", () => this.toggleAmbientSound());
     document.querySelector("#map-toggle").addEventListener("click", () => {
       const card = document.querySelector(".map-card");
       const collapsed = card.classList.toggle("is-collapsed");
@@ -828,6 +1158,102 @@ class ValleyScene extends Phaser.Scene {
       document.querySelector("#map-toggle").textContent = collapsed ? "+" : "−";
       document.querySelector("#map-toggle").setAttribute("aria-expanded", String(!collapsed));
     });
+  }
+
+  syncIdentityControls() {
+    document.querySelector("#identity-name").value = progress.identity.name;
+    document.querySelector("#identity-palette").value = progress.identity.palette;
+    document.querySelector("#identity-mood").value = progress.identity.mood;
+    this.updateIdentityLabel();
+  }
+
+  updateIdentityLabel() {
+    const palette = characterPalettes.find((option) => option.id === progress.identity.palette) || characterPalettes[0];
+    document.querySelector("#wanderer-label").textContent = progress.identity.name || "Your wanderer";
+    document.querySelector("#identity-note").textContent = {
+      "long-way": "Let the long way be its own reward.",
+      "bird-friend": "There is always time to listen for wings.",
+      "river-listener": "The water has its own unhurried stories.",
+    }[progress.identity.mood];
+    document.querySelectorAll("[data-palette]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.palette === palette.id));
+    });
+    const undoButton = document.querySelector("#undo-trace");
+    if (undoButton) undoButton.disabled = rememberedTraces.length === 0;
+  }
+
+  updateIdentity(showToast = false) {
+    const name = document.querySelector("#identity-name").value.trim().slice(0, 16);
+    const palette = document.querySelector("#identity-palette").value;
+    const mood = document.querySelector("#identity-mood").value;
+    const selectedPalette = characterPalettes.some((option) => option.id === palette) ? palette : defaultIdentity.palette;
+    progress.identity = {
+      name,
+      palette: selectedPalette,
+      mood: ["long-way", "bird-friend", "river-listener"].includes(mood) ? mood : defaultIdentity.mood,
+    };
+    if (this.player && this.player.texture.key !== `wanderer-${selectedPalette}`) {
+      this.player.setTexture(`wanderer-${selectedPalette}`, this.facing * 3);
+    }
+    this.updateIdentityLabel();
+    if (this.player) saveProgress(this.player.x, this.player.y);
+    if (showToast) this.showToast("A little more of you, wherever the path goes.");
+  }
+
+  undoLastTrace() {
+    const trace = rememberedTraces.pop();
+    const visual = this.traceObjects.pop();
+    if (!trace || !visual) return;
+    visual.object.destroy();
+    saveProgress(this.player.x, this.player.y);
+    this.updateIdentityLabel();
+    this.showToast("Your last little trace has been lifted away.");
+  }
+
+  async toggleAmbientSound() {
+    const button = document.querySelector("#sound-toggle");
+    const AudioContextType = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextType) {
+      this.showToast("Ambient sound is not available in this browser.");
+      return;
+    }
+
+    try {
+      if (!this.audioContext) {
+        this.audioContext = new AudioContextType();
+        const buffer = this.audioContext.createBuffer(1, this.audioContext.sampleRate * 2, this.audioContext.sampleRate);
+        const samples = buffer.getChannelData(0);
+        const random = randomGenerator(93472);
+        for (let index = 0; index < samples.length; index += 1) {
+          samples[index] = (random() * 2 - 1) * 0.36;
+        }
+        const source = this.audioContext.createBufferSource();
+        const lowPass = this.audioContext.createBiquadFilter();
+        const highPass = this.audioContext.createBiquadFilter();
+        this.audioGain = this.audioContext.createGain();
+        source.buffer = buffer;
+        source.loop = true;
+        lowPass.type = "lowpass";
+        lowPass.frequency.value = 620;
+        highPass.type = "highpass";
+        highPass.frequency.value = 130;
+        this.audioGain.gain.value = 0;
+        source.connect(lowPass).connect(highPass).connect(this.audioGain).connect(this.audioContext.destination);
+        source.start();
+      }
+
+      await this.audioContext.resume();
+      this.audioEnabled = !this.audioEnabled;
+      this.audioGain.gain.setTargetAtTime(this.audioEnabled ? 0.035 : 0, this.audioContext.currentTime, 0.45);
+      button.textContent = this.audioEnabled ? "SOUND ON" : "SOUND OFF";
+      button.setAttribute("aria-pressed", String(this.audioEnabled));
+    } catch (error) {
+      console.warn("Wanderlight ambient sound could not be started.", error);
+      this.showToast("Ambient sound could not start on this device.");
+      button.textContent = "SOUND OFF";
+      button.setAttribute("aria-pressed", "false");
+      this.audioEnabled = false;
+    }
   }
 
   createMap() {
@@ -867,8 +1293,10 @@ class ValleyScene extends Phaser.Scene {
     document.querySelector("#nearest-note").textContent = distance < 110 ? place.note : "The valley is yours to wander";
     const nearbyLabel = distance < 125
       ? place.name
-      : this.player.x > 1190
-        ? "THE PINEWOOD"
+      : this.player.x > 1650
+        ? "THE EASTERN FIELDS"
+        : this.player.x > 1190
+          ? "THE PINEWOOD"
         : this.player.y > 820
           ? "SOUTH MEADOW"
           : "THE RIVER VALLEY";
@@ -895,12 +1323,23 @@ class ValleyScene extends Phaser.Scene {
 
   interact() {
     if (!this.currentInteraction) return;
-    const { x, y, message } = this.currentInteraction;
-    const flower = { x: Math.round(x + 21), y: Math.round(y + 8) };
-    rememberedFlowers.push(flower);
-    if (rememberedFlowers.length > 24) rememberedFlowers.shift();
-    this.drawKeepsake(flower.x, flower.y);
+    const { x, y, kind, message } = this.currentInteraction;
+    const nearbyTraces = rememberedTraces.filter((trace) => Math.hypot(trace.x - x, trace.y - y) < 28).length;
+    const trace = {
+      x: Math.round(x + 20 + (nearbyTraces % 3 - 1) * 12),
+      y: Math.round(y + 7 + Math.floor(nearbyTraces / 3) * 8),
+      kind,
+    };
+    rememberedTraces.push(trace);
+    if (rememberedTraces.length > 40) {
+      rememberedTraces.shift();
+      const oldest = this.traceObjects.shift();
+      oldest?.object.destroy();
+    }
+    const object = this.drawKeepsake(trace);
+    this.traceObjects.push({ trace, object });
     saveProgress(this.player.x, this.player.y);
+    this.updateIdentityLabel();
     this.showToast(message);
     document.querySelector("#interaction-hint").classList.remove("visible");
     this.currentInteraction = null;
@@ -917,7 +1356,7 @@ class ValleyScene extends Phaser.Scene {
     this.waterGlints.clear();
     const shimmer = 0.28 + Math.sin(time / 420) * 0.08;
     this.waterGlints.fillStyle(0xd3e2be, shimmer);
-    for (let index = 0; index < 14; index += 1) {
+    for (let index = 0; index < 22; index += 1) {
       const pointIndex = (index * 7) % (riverPoints.length - 1);
       const start = riverPoints[pointIndex];
       const end = riverPoints[pointIndex + 1];
@@ -980,6 +1419,12 @@ class ValleyScene extends Phaser.Scene {
     if (this.waterClock > 80) {
       this.waterClock = 0;
       this.updateWaterGlints(_time);
+    }
+    this.updateAmbientLife(_time);
+    this.environmentClock += delta;
+    if (this.environmentClock > 100) {
+      this.environmentClock = 0;
+      this.updateAtmosphere(_time);
     }
     this.saveClock += delta;
     if (this.saveClock > 2500) {
