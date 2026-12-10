@@ -78,6 +78,32 @@ button { -webkit-tap-highlight-color: transparent; }
 .coordinates { display: grid; gap: 4px; margin-left: 22px; text-align: right; font-size: 13px; letter-spacing: .08em; }
 .eyebrow { color: #a3b3a5; font-size: 9px; font-weight: 700; letter-spacing: .17em; }
 
+.environment-dock {
+  position: fixed;
+  z-index: 2;
+  top: 91px;
+  right: 32px;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 11px;
+  color: var(--cream);
+  background: rgba(24, 39, 36, .78);
+  border: 1px solid rgba(236, 229, 204, .2);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgba(13, 24, 21, .16);
+  backdrop-filter: blur(12px);
+}
+.world-clock { display: grid; gap: 2px; min-width: 48px; }
+.world-phase { color: #bdc9b8; font-size: 7px; font-weight: 800; letter-spacing: .14em; }
+.world-clock strong { font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.weather-control { display: flex; align-items: flex-start; gap: 6px; padding-left: 9px; border-left: 1px solid rgba(236, 229, 204, .18); color: #e8c58f; font-size: 12px; }
+.weather-copy { display: grid; gap: 2px; }
+.weather-control select { max-width: 105px; padding: 0 2px; color: var(--cream); background: transparent; border: 0; outline-color: #e8c58f; font-size: 9px; cursor: pointer; }
+.weather-status { color: #bdc9b8; font-size: 7px; }
+.weather-control option { color: #20342e; background: #f7f3e8; }
+
 .guide-panel {
   position: fixed;
   z-index: 1;
@@ -205,6 +231,11 @@ h1 em { color: #e8c58f; font-weight: 500; }
   .audio-toggle { margin-left: auto; padding: 8px 10px; font-size: 8px; }
   .coordinates { gap: 3px; margin-left: 10px; font-size: 10px; }
   .coordinates .eyebrow { font-size: 7px; }
+  .environment-dock { top: auto; right: 12px; bottom: calc(24px + clamp(104px, 30vw, 138px) + 84px); gap: 8px; padding: 6px 8px; }
+  .world-phase { font-size: 6px; }
+  .world-clock strong { font-size: 11px; }
+  .weather-control select { max-width: 91px; font-size: 8px; }
+  .weather-status { font-size: 6px; }
   .guide-panel { top: 72px; bottom: auto; left: 12px; width: min(326px, calc(100vw - 24px)); max-height: 31dvh; padding: 13px 14px 11px; border-radius: 10px; transform: none; }
   .panel-kicker { font-size: 8px; }
   h1 { margin: 8px 0 5px; font-size: 26px; }
@@ -245,6 +276,7 @@ h1 em { color: #e8c58f; font-weight: 500; }
 @media (max-width: 400px) {
   .topbar-note { display: none; }
   .coordinates { margin-left: 8px; }
+  .environment-dock { right: 9px; }
   .guide-panel { max-height: 31dvh; }
 }
 
