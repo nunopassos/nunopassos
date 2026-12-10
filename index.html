@@ -19,7 +19,7 @@
           <span class="wordmark-mark" aria-hidden="true">✳</span>
           <span>WANDERLIGHT</span>
         </a>
-        <div class="topbar-note"><span class="live-dot"></span> Follow the lantern path · find six quiet wonders</div>
+        <div class="topbar-note"><span class="live-dot"></span> Follow the lantern path · find eight quiet wonders</div>
         <button id="audio-toggle" class="audio-toggle" type="button" aria-pressed="false">
           ♫ SOUND OFF
         </button>
@@ -29,10 +29,29 @@
         </div>
       </header>
 
+      <section class="environment-dock" aria-label="World atmosphere">
+        <div class="world-clock">
+          <span id="world-phase" class="world-phase">MORNING</span>
+          <strong id="world-time">09:00</strong>
+        </div>
+        <label class="weather-control">
+          <span aria-hidden="true">☁</span>
+          <span class="weather-copy">
+            <select id="weather-select" aria-label="Weather">
+              <option value="auto">Weather · Auto</option>
+              <option value="clear">Weather · Clear</option>
+              <option value="mist">Weather · Mist</option>
+              <option value="rain">Weather · Rain</option>
+            </select>
+            <small id="weather-status">Clear skies</small>
+          </span>
+        </label>
+      </section>
+
       <aside class="guide-panel" aria-label="Explorer guide">
         <div class="panel-kicker"><span class="sparkle">✦</span> YOUR LITTLE ATLAS</div>
         <h1>Take the<br /><em>long way.</em></h1>
-        <p class="intro">Follow the old lantern path. Find six quiet wonders, and let the world fill itself in.</p>
+        <p class="intro">Follow the old lantern path. Find eight quiet wonders, and let the world fill itself in.</p>
 
         <div class="current-stop">
           <span class="stop-icon" aria-hidden="true">⌖</span>

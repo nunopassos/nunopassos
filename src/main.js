@@ -25,7 +25,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
-scene.add(new THREE.HemisphereLight("#fff1d8", "#586d5a", 1.8));
+const hemisphereLight = new THREE.HemisphereLight("#fff1d8", "#586d5a", 1.8);
+scene.add(hemisphereLight);
 const sunlight = new THREE.DirectionalLight("#ffe0a6", 2.85);
 sunlight.position.set(-32, 54, 24);
 sunlight.castShadow = true;
@@ -40,6 +41,16 @@ scene.add(sunlight);
 const materials = {
   wood: new THREE.MeshStandardMaterial({ color: "#795c42", roughness: 1 }),
   paleWood: new THREE.MeshStandardMaterial({ color: "#bb9568", roughness: 1 }),
+  roof: new THREE.MeshStandardMaterial({ color: "#a65e46", roughness: 1, flatShading: true }),
+  mossRoof: new THREE.MeshStandardMaterial({ color: "#71866a", roughness: 1, flatShading: true }),
+  plaster: new THREE.MeshStandardMaterial({ color: "#d9c8a4", roughness: 1, flatShading: true }),
+  brick: new THREE.MeshStandardMaterial({ color: "#9b795c", roughness: 1, flatShading: true }),
+  window: new THREE.MeshStandardMaterial({
+    color: "#f3ca79",
+    emissive: "#d89443",
+    emissiveIntensity: 0.26,
+    roughness: 0.6,
+  }),
   stone: new THREE.MeshStandardMaterial({ color: "#88948a", roughness: 1, flatShading: true }),
   darkStone: new THREE.MeshStandardMaterial({ color: "#596d62", roughness: 1, flatShading: true }),
   cream: new THREE.MeshStandardMaterial({ color: "#f1e4c8", roughness: 1 }),
@@ -56,11 +67,13 @@ const materials = {
 
 const landmarks = [
   { name: "Fernwake Camp", subtitle: "A warm little welcome", x: -12, z: 7, kind: "camp", icon: "⌂", color: "#f0bd73" },
+  { name: "Mossbell Village", subtitle: "A fireside gathering beneath the eaves", x: -20, z: -4, kind: "village", icon: "⌂", color: "#e5b678" },
   { name: "Sunspine Obelisk", subtitle: "Where the hills catch fire", x: 22, z: -25, kind: "obelisk", icon: "◇", color: "#f0c77e" },
   { name: "Glassmere Pool", subtitle: "A mirror tucked in the pines", x: 27, z: 12, kind: "pool", icon: "◌", color: "#86d2ca" },
   { name: "Northwind Lookout", subtitle: "Take in the whole wide world", x: -27, z: -29, kind: "lookout", icon: "△", color: "#e6ce9e" },
   { name: "Willowroot Shrine", subtitle: "Something old and gentle", x: -32, z: 29, kind: "shrine", icon: "✳", color: "#d0bca1" },
   { name: "Driftwatch Arch", subtitle: "An open door to nowhere", x: 8, z: 37, kind: "arch", icon: "⌒", color: "#e2d3b5" },
+  { name: "Elderhush Ruins", subtitle: "A quiet court reclaimed by the green", x: 17, z: 30, kind: "ruins", icon: "⌑", color: "#c5c6a7" },
 ];
 
 function loadProgress() {
@@ -95,11 +108,17 @@ const exploredCells = new Set(savedProgress.explored);
 
 const paths = [
   [[-5, 11], [-12, 7], [-22, 4], [-32, 0]],
+  [[-5, 11], [-10, 3], [-14, -3], [-20, -4]],
   [[-5, 11], [1, 5], [12, -6], [22, -25]],
-  [[-5, 11], [7, 13], [17, 15], [27, 12]],
-  [[-5, 11], [-10, -1], [-19, -15], [-27, -29]],
+  [[-5, 11], [7, 13], [17, 15], [24, 14], [29, 11], [27, 12]],
+  [[-5, 11], [-10, -1], [-7, -9], [-19, -15], [-27, -29]],
   [[-5, 11], [-14, 17], [-23, 25], [-32, 29]],
   [[-5, 11], [0, 20], [5, 30], [8, 37]],
+  [[8, 37], [12, 34], [17, 30]],
+];
+const riverPath = [
+  [42, -46], [38, -35], [39, -27], [35, -19], [34, -12], [29, -7],
+  [28, 0], [30, 5], [27, 12], [25, 21], [23, 31], [20, 45],
 ];
 
 function terrainHeight(x, z) {
@@ -181,31 +200,32 @@ function addMesh(parent, geometry, material, position, scale = [1, 1, 1], rotati
 }
 
 function addPath(points) {
+  const curve = new THREE.CatmullRomCurve3(
+    points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    false,
+    "catmullrom",
+    0.25,
+  );
+  const pathLength = points.slice(1).reduce(
+    (length, [x, z], index) => length + Math.hypot(x - points[index][0], z - points[index][1]),
+    0,
+  );
+  const steps = Math.max(12, Math.ceil(pathLength * 2));
   const vertices = [];
   const indices = [];
-  const halfWidth = 0.28;
-  let vertex = 0;
-  for (let segment = 0; segment < points.length - 1; segment += 1) {
-    const [x1, z1] = points[segment];
-    const [x2, z2] = points[segment + 1];
-    const length = Math.hypot(x2 - x1, z2 - z1);
-    const steps = Math.max(2, Math.ceil(length / 1.8));
-    const nx = -(z2 - z1) / length;
-    const nz = (x2 - x1) / length;
-    for (let step = 0; step <= steps; step += 1) {
-      if (segment > 0 && step === 0) continue;
-      const t = step / steps;
-      const x = THREE.MathUtils.lerp(x1, x2, t);
-      const z = THREE.MathUtils.lerp(z1, z2, t);
-      for (const side of [-1, 1]) {
-        const px = x + nx * halfWidth * side;
-        const pz = z + nz * halfWidth * side;
-        vertices.push(px, terrainHeight(px, pz) + 0.065, pz);
-      }
-      if (vertex > 0) {
-        indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
-      }
-      vertex += 2;
+  for (let step = 0; step <= steps; step += 1) {
+    const point = curve.getPoint(step / steps);
+    const tangent = curve.getTangent(step / steps);
+    const nx = -tangent.z;
+    const nz = tangent.x;
+    for (const side of [-1, 1]) {
+      const x = point.x + nx * 0.28 * side;
+      const z = point.z + nz * 0.28 * side;
+      vertices.push(x, terrainHeight(x, z) + 0.065, z);
+    }
+    if (step > 0) {
+      const vertex = step * 2;
+      indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -221,68 +241,131 @@ paths.forEach(addPath);
 
 const worldObstacles = [];
 
-function addCreek() {
-  const points = [[37, -8], [35, -3], [32, 2], [30, 7], [27, 12]];
+function addRiver() {
+  const curve = new THREE.CatmullRomCurve3(
+    riverPath.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    false,
+    "catmullrom",
+    0.42,
+  );
+  const samples = 150;
   const vertices = [];
   const indices = [];
-  let vertex = 0;
-  for (let segment = 0; segment < points.length - 1; segment += 1) {
-    const [x1, z1] = points[segment];
-    const [x2, z2] = points[segment + 1];
-    const length = Math.hypot(x2 - x1, z2 - z1);
-    const steps = Math.max(2, Math.ceil(length / 1.1));
-    const nx = -(z2 - z1) / length;
-    const nz = (x2 - x1) / length;
-    for (let step = 0; step <= steps; step += 1) {
-      if (segment > 0 && step === 0) continue;
-      const t = step / steps;
-      const x = THREE.MathUtils.lerp(x1, x2, t);
-      const z = THREE.MathUtils.lerp(z1, z2, t);
-      const width = 0.9 + Math.sin(t * Math.PI) * 0.35;
-      for (const side of [-1, 1]) {
-        const px = x + nx * width * side;
-        const pz = z + nz * width * side;
-        vertices.push(px, terrainHeight(px, pz) + 0.18, pz);
-      }
-      if (vertex > 0) indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
-      vertex += 2;
+  for (let index = 0; index <= samples; index += 1) {
+    const t = index / samples;
+    const point = curve.getPoint(t);
+    const tangent = curve.getTangent(t);
+    const halfWidth = 1.48 + Math.sin(t * Math.PI) * 0.48 + Math.sin(t * 27) * 0.12;
+    const nx = -tangent.z;
+    const nz = tangent.x;
+    for (const side of [-1, 1]) {
+      const x = point.x + nx * halfWidth * side;
+      const z = point.z + nz * halfWidth * side;
+      vertices.push(x, terrainHeight(x, z) + 0.11, z);
+    }
+    if (index > 0) {
+      const vertex = index * 2;
+      indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  scene.add(new THREE.Mesh(
+  const water = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({
-      color: "#78bcb0",
-      roughness: 0.22,
-      metalness: 0.04,
+      color: "#75bcb7",
+      roughness: 0.24,
+      metalness: 0.08,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.91,
       side: THREE.DoubleSide,
     }),
-  ));
-  for (let index = 0; index < 15; index += 1) {
-    const t = index / 14;
-    const x = THREE.MathUtils.lerp(37, 27, t) + Math.sin(t * Math.PI * 2) * 2.2;
-    const z = THREE.MathUtils.lerp(-8, 12, t);
+  );
+  water.userData.basePositions = Float32Array.from(vertices);
+  water.name = "winding river";
+  scene.add(water);
+
+  const reeds = [];
+  let seed = 32749;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let index = 3; index < samples; index += 2) {
+    const t = index / samples;
+    const point = curve.getPoint(t);
+    const tangent = curve.getTangent(t);
+    const nx = -tangent.z;
+    const nz = tangent.x;
+    for (const side of [-1, 1]) {
+      if (random() < 0.26) continue;
+      const offset = 2.35 + random() * 0.9;
+      const x = point.x + nx * offset * side;
+      const z = point.z + nz * offset * side;
+      if (Math.hypot(x - 27.9, z - 10.1) < 4.2) continue;
+      reeds.push({ x, z, size: 0.65 + random() * 0.65, angle: random() * Math.PI * 2 });
+    }
+  }
+  const reedMesh = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.13, 0.78, 4),
+    new THREE.MeshStandardMaterial({ color: "#87996b", roughness: 1, flatShading: true }),
+    reeds.length,
+  );
+  const matrix = new THREE.Matrix4();
+  reeds.forEach((reed, index) => {
+    matrix.compose(
+      new THREE.Vector3(reed.x, terrainHeight(reed.x, reed.z) + reed.size * 0.38, reed.z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, reed.angle, -0.15)),
+      new THREE.Vector3(reed.size, reed.size, reed.size),
+    );
+    reedMesh.setMatrixAt(index, matrix);
+    reedMesh.setColorAt(index, new THREE.Color().setHSL(0.24 + random() * 0.06, 0.24, 0.34 + random() * 0.12));
+  });
+  reedMesh.castShadow = false;
+  scene.add(reedMesh);
+
+  const bridge = new THREE.Group();
+  bridge.position.set(27.9, terrainHeight(27.9, 10.1), 10.1);
+  scene.add(bridge);
+  for (let index = 0; index < 11; index += 1) {
+    const x = -2.7 + index * 0.54;
+    addMesh(bridge, new THREE.BoxGeometry(0.49, 0.18, 2.55), index % 3 === 0 ? materials.paleWood : materials.wood, [x, 0.55, 0]);
+  }
+  for (const x of [-3.05, 3.05]) {
+    for (const z of [-1.17, 1.17]) {
+      addMesh(bridge, new THREE.CylinderGeometry(0.15, 0.2, 1.05, 5), materials.darkStone, [x, 0.12, z]);
+      addMesh(bridge, new THREE.CylinderGeometry(0.095, 0.11, 0.9, 5), materials.wood, [x, 1.07, z]);
+    }
+    addMesh(bridge, new THREE.BoxGeometry(0.28, 0.16, 2.55), materials.paleWood, [x, 1.48, 0]);
+  }
+  addMesh(bridge, new THREE.BoxGeometry(6.25, 0.15, 0.16), materials.wood, [0, 1.15, -1.14]);
+  addMesh(bridge, new THREE.BoxGeometry(6.25, 0.15, 0.16), materials.wood, [0, 1.15, 1.14]);
+
+  for (let index = 0; index < 25; index += 1) {
+    const t = (index + 0.5) / 25;
+    const point = curve.getPoint(t);
+    const tangent = curve.getTangent(t);
     const side = index % 2 === 0 ? -1 : 1;
-    const rockX = x + side * (1.45 + (index % 3) * 0.22);
-    const radius = 0.28 + (index % 4) * 0.08;
+    const offset = 2 + random() * 0.7;
+    const x = point.x - tangent.z * offset * side;
+    const z = point.z + tangent.x * offset * side;
+    if (Math.hypot(x - 27.9, z - 10.1) < 4.2) continue;
+    const radius = 0.28 + random() * 0.3;
     addMesh(
       scene,
       new THREE.DodecahedronGeometry(radius, 0),
       index % 3 === 0 ? materials.cream : materials.stone,
-      [rockX, terrainHeight(rockX, z) + radius * 0.48, z],
-      [1, 0.7, 1.15],
-      index * 0.63,
+      [x, terrainHeight(x, z) + radius * 0.48, z],
+      [1.2, 0.75, 1],
+      random() * Math.PI,
     );
-    worldObstacles.push({ x: rockX, z, radius: radius * 0.8 });
   }
+  return water;
 }
 
-addCreek();
+const river = addRiver();
 
 function addPines() {
   let seed = 79413;
@@ -298,7 +381,9 @@ function addPines() {
     const z = (random() * 2 - 1) * 49;
     const closeToPlace = landmarks.some((place) => Math.hypot(x - place.x, z - place.z) < 5.5);
     const closeToPath = paths.some((path) => distanceToPath(x, z, path) < 2.4);
+    const closeToRiver = distanceToPath(x, z, riverPath) < 3.4;
     if (closeToPlace || closeToPath || Math.hypot(x + 5, z - 11) < 8) continue;
+    if (closeToRiver) continue;
     const size = 0.68 + random() * 0.72;
     worldObstacles.push({ x, z, radius: size * 0.42 });
     const y = terrainHeight(x, z);
@@ -372,6 +457,7 @@ function distanceToPath(x, z, path) {
 function isClearOfPlaces(x, z, margin = 4) {
   return !landmarks.some((place) => Math.hypot(x - place.x, z - place.z) < margin) &&
     !paths.some((path) => distanceToPath(x, z, path) < 1.8) &&
+    distanceToPath(x, z, riverPath) > 3.4 &&
     Math.hypot(x + 5, z - 11) > 7;
 }
 
@@ -381,10 +467,12 @@ function addBroadleafGroves() {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
+  const groveCenters = [[-40, -8], [5, -40], [39, 31]];
   const trees = [];
-  for (let index = 0; index < 92; index += 1) {
-    const x = (random() * 2 - 1) * 47;
-    const z = (random() * 2 - 1) * 47;
+  for (let index = 0; index < 142; index += 1) {
+    const grove = index % 3 === 0 ? null : groveCenters[Math.floor(random() * groveCenters.length)];
+    const x = grove ? grove[0] + (random() * 2 - 1) * 10 : (random() * 2 - 1) * 47;
+    const z = grove ? grove[1] + (random() * 2 - 1) * 9 : (random() * 2 - 1) * 47;
     if (!isClearOfPlaces(x, z, 5)) continue;
     const size = 0.72 + random() * 0.64;
     worldObstacles.push({ x, z, radius: size * 0.48 });
@@ -439,6 +527,56 @@ function addBroadleafGroves() {
   if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
   if (upperCrowns.instanceColor) upperCrowns.instanceColor.needsUpdate = true;
   scene.add(trunks, crowns, upperCrowns);
+
+  const fernCount = 250;
+  const ferns = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.14, 0.72, 4),
+    new THREE.MeshStandardMaterial({ color: "#69845d", roughness: 1, flatShading: true }),
+    fernCount * 3,
+  );
+  const mushrooms = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(0.15, 0),
+    new THREE.MeshStandardMaterial({ color: "#d8b27e", roughness: 0.9, flatShading: true }),
+    70,
+  );
+  for (let index = 0; index < fernCount; index += 1) {
+    const grove = groveCenters[Math.floor(random() * groveCenters.length)];
+    const x = grove[0] + (random() * 2 - 1) * 11;
+    const z = grove[1] + (random() * 2 - 1) * 10;
+    const size = 0.55 + random() * 0.72;
+    const hue = 0.24 + random() * 0.07;
+    for (let frond = 0; frond < 3; frond += 1) {
+      const angle = (frond / 3) * Math.PI * 2 + random() * 0.35;
+      matrix.compose(
+        new THREE.Vector3(
+          x + Math.cos(angle) * size * 0.16,
+          terrainHeight(x, z) + size * 0.36,
+          z + Math.sin(angle) * size * 0.16,
+        ),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.2, angle, Math.cos(angle) * 0.16)),
+        new THREE.Vector3(size * 0.62, size, size * 0.62),
+      );
+      const instance = index * 3 + frond;
+      ferns.setMatrixAt(instance, matrix);
+      ferns.setColorAt(instance, new THREE.Color().setHSL(hue, 0.3, 0.31 + random() * 0.12));
+    }
+  }
+  for (let index = 0; index < 70; index += 1) {
+    const grove = groveCenters[Math.floor(random() * groveCenters.length)];
+    const x = grove[0] + (random() * 2 - 1) * 10;
+    const z = grove[1] + (random() * 2 - 1) * 9;
+    const size = 0.5 + random() * 0.55;
+    matrix.compose(
+      new THREE.Vector3(x, terrainHeight(x, z) + 0.18 * size, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * Math.PI, 0)),
+      new THREE.Vector3(size, size * 0.7, size),
+    );
+    mushrooms.setMatrixAt(index, matrix);
+    mushrooms.setColorAt(index, new THREE.Color().setHSL(0.08 + random() * 0.06, 0.44, 0.48 + random() * 0.12));
+  }
+  ferns.castShadow = false;
+  mushrooms.castShadow = false;
+  scene.add(ferns, mushrooms);
 }
 addBroadleafGroves();
 
@@ -561,6 +699,7 @@ function addMeadowDetails() {
 addMeadowDetails();
 
 const clouds = [];
+const cloudMaterials = [];
 function addClouds() {
   let seed = 7729;
   const random = () => {
@@ -573,6 +712,7 @@ function addClouds() {
     opacity: 0.62,
     depthWrite: false,
   });
+  cloudMaterials.push(cloudMaterial);
   for (let index = 0; index < 9; index += 1) {
     const cloud = new THREE.Group();
     cloud.position.set((random() * 2 - 1) * 55, 17 + random() * 9, (random() * 2 - 1) * 55);
@@ -589,6 +729,164 @@ function addClouds() {
   }
 }
 addClouds();
+
+const dayCycleSeconds = 240;
+const daySkyStops = [
+  { at: 0, color: "#16243b" },
+  { at: 0.2, color: "#253b53" },
+  { at: 0.25, color: "#d18c77" },
+  { at: 0.32, color: "#d9d8c4" },
+  { at: 0.68, color: "#d9d8c4" },
+  { at: 0.75, color: "#d99b76" },
+  { at: 0.82, color: "#26364d" },
+  { at: 1, color: "#16243b" },
+].map((stop) => ({ ...stop, color: new THREE.Color(stop.color) }));
+const skyColor = new THREE.Color();
+const mistTint = new THREE.Color("#aebbb4");
+const rainTint = new THREE.Color("#697c88");
+const weatherSelect = document.querySelector("#weather-select");
+const weatherStatus = document.querySelector("#weather-status");
+const worldTime = document.querySelector("#world-time");
+const worldPhase = document.querySelector("#world-phase");
+const weatherOrder = ["clear", "mist", "rain"];
+let weatherChoice = "auto";
+let currentWeather = "clear";
+let weatherTimer = 0;
+const weatherLabels = {
+  clear: "Clear skies",
+  mist: "Soft valley mist",
+  rain: "Passing rain",
+};
+const rainCount = 170;
+const rainPositions = new Float32Array(rainCount * 6);
+const rainGeometry = new THREE.BufferGeometry();
+rainGeometry.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+const rain = new THREE.LineSegments(
+  rainGeometry,
+  new THREE.LineBasicMaterial({ color: "#d5e5e7", transparent: true, opacity: 0.42, depthWrite: false }),
+);
+rain.visible = false;
+rain.frustumCulled = false;
+scene.add(rain);
+let rainSeed = 5819;
+const rainRandom = () => {
+  rainSeed = (rainSeed * 16807) % 2147483647;
+  return (rainSeed - 1) / 2147483646;
+};
+const rainDrops = Array.from({ length: rainCount }, () => ({
+  x: (rainRandom() - 0.5) * 26,
+  z: (rainRandom() - 0.5) * 26,
+  phase: rainRandom() * 12,
+  length: 0.55 + rainRandom() * 0.6,
+}));
+
+function setWeather(mode) {
+  currentWeather = mode;
+  weatherStatus.textContent = weatherLabels[mode];
+  rain.visible = mode === "rain";
+  weatherSelect.title = `${weatherSelect.options[weatherSelect.selectedIndex].text}: ${weatherLabels[mode]}`;
+}
+
+weatherSelect.addEventListener("change", () => {
+  weatherChoice = weatherSelect.value;
+  weatherTimer = 0;
+  if (weatherChoice !== "auto") setWeather(weatherChoice);
+  else setWeather("clear");
+});
+setWeather("clear");
+
+function sampleSkyColor(phase, result) {
+  for (let index = 0; index < daySkyStops.length - 1; index += 1) {
+    const start = daySkyStops[index];
+    const end = daySkyStops[index + 1];
+    if (phase > end.at) continue;
+    const mix = THREE.MathUtils.smoothstep((phase - start.at) / (end.at - start.at), 0, 1);
+    return result.copy(start.color).lerp(end.color, mix);
+  }
+  return result.copy(daySkyStops[0].color);
+}
+
+let lastDisplayedMinute = -1;
+function updateWorldEnvironment(delta) {
+  const phase = (9 / 24 + clock.elapsedTime / dayCycleSeconds) % 1;
+  const minutesOfDay = Math.floor(phase * 24 * 60);
+  const hour = Math.floor(minutesOfDay / 60);
+  const minute = minutesOfDay % 60;
+  if (minutesOfDay !== lastDisplayedMinute) {
+    worldTime.textContent = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    worldPhase.textContent = hour < 5 || hour >= 20
+      ? "NIGHT"
+      : hour < 7
+        ? "DAWN"
+        : hour < 11
+          ? "MORNING"
+          : hour < 16
+            ? "DAYLIGHT"
+            : hour < 19
+              ? "GOLDEN HOUR"
+              : "DUSK";
+    lastDisplayedMinute = minutesOfDay;
+  }
+
+  weatherTimer += delta;
+  if (weatherChoice === "auto" && weatherTimer >= 38) {
+    weatherTimer = 0;
+    const nextWeather = weatherOrder[(weatherOrder.indexOf(currentWeather) + 1) % weatherOrder.length];
+    setWeather(nextWeather);
+  }
+
+  const sunAngle = phase * Math.PI * 2 - Math.PI / 2;
+  const sunHeight = Math.sin(sunAngle);
+  const daylight = THREE.MathUtils.smoothstep(sunHeight, -0.22, 0.36);
+  sampleSkyColor(phase, skyColor);
+  const weatherBlend = currentWeather === "mist" ? 0.38 : currentWeather === "rain" ? 0.32 : 0;
+  const weatherTint = currentWeather === "mist" ? mistTint : rainTint;
+  skyColor.lerp(weatherTint, weatherBlend);
+  scene.background.copy(skyColor);
+  scene.fog.color.copy(skyColor);
+  scene.fog.near = currentWeather === "mist" ? 10 : currentWeather === "rain" ? 36 : 56;
+  scene.fog.far = currentWeather === "mist" ? 72 : currentWeather === "rain" ? 112 : 142;
+  sunlight.position.set(Math.cos(sunAngle) * 55, sunHeight * 64, 24);
+  sunlight.color.set(currentWeather === "rain" ? "#b6c4d2" : "#ffe0a6");
+  sunlight.intensity = (0.18 + daylight * 2.67) * (currentWeather === "rain" ? 0.72 : currentWeather === "mist" ? 0.86 : 1);
+  hemisphereLight.color.set(daylight > 0.25 ? "#fff1d8" : "#8498ba");
+  hemisphereLight.groundColor.set(daylight > 0.25 ? "#586d5a" : "#33485a");
+  hemisphereLight.intensity = 0.48 + daylight * 1.32;
+  cloudMaterials.forEach((material) => {
+    material.color.set(daylight > 0.25 ? "#f4edda" : "#7989a4");
+    material.opacity = (0.18 + daylight * 0.44) * (currentWeather === "rain" ? 0.78 : 1);
+  });
+  fireflies.material.opacity = 0.24 + (1 - daylight) * (0.42 + (Math.sin(clock.elapsedTime * 2.3) + 1) * 0.1);
+
+  const waterPositions = river.geometry.attributes.position;
+  const basePositions = river.userData.basePositions;
+  for (let index = 0; index < waterPositions.count; index += 1) {
+    waterPositions.setY(
+      index,
+      basePositions[index * 3 + 1] + Math.sin(clock.elapsedTime * 1.7 + index * 0.17) * 0.035,
+    );
+  }
+  waterPositions.needsUpdate = true;
+
+  rain.visible = currentWeather === "rain";
+  if (rain.visible) {
+    for (let index = 0; index < rainCount; index += 1) {
+      const drop = rainDrops[index];
+      const fall = (clock.elapsedTime * 15 + drop.phase) % 12;
+      const x = position.x + drop.x;
+      const z = position.z + drop.z;
+      const top = position.y + 11 - fall;
+      const vertex = index * 6;
+      rainPositions[vertex] = x;
+      rainPositions[vertex + 1] = top;
+      rainPositions[vertex + 2] = z;
+      rainPositions[vertex + 3] = x - 0.13;
+      rainPositions[vertex + 4] = top - drop.length;
+      rainPositions[vertex + 5] = z - 0.05;
+    }
+    rainGeometry.attributes.position.needsUpdate = true;
+  }
+}
 
 const fireflyCount = 34;
 const fireflyBasePositions = [];
@@ -664,6 +962,40 @@ function buildLandmark(place) {
     addMesh(root, new THREE.CylinderGeometry(1.1, 1.2, 0.38, 7), materials.darkStone, [4.1, 0.18, 1.4]);
     addMesh(root, new THREE.SphereGeometry(0.46, 8, 6), materials.gold, [4.1, 0.62, 1.4]);
     createLantern(root, -4.1, 0, 0.6);
+  } else if (place.kind === "village") {
+    addMesh(root, new THREE.CylinderGeometry(4.3, 4.45, 0.14, 12), materials.stone, [0, 0.08, 0]);
+    addMesh(root, new THREE.TorusGeometry(4.05, 0.08, 5, 24), materials.gold, [0, 0.17, 0]).rotation.x = Math.PI / 2;
+    for (const [index, [x, z]] of [[-6, -5], [-6, 5.5], [6, -5], [6, 5.5], [0, 10]].entries()) {
+      const ground = terrainHeight(place.x + x, place.z + z) - root.position.y;
+      const house = new THREE.Group();
+      house.position.set(x, ground, z);
+      root.add(house);
+      const wall = index % 2 === 0 ? materials.plaster : materials.brick;
+      const roofMaterial = index % 2 === 0 ? materials.roof : materials.mossRoof;
+      addMesh(house, new THREE.BoxGeometry(3.55, 2.45, 3.15), wall, [0, 1.3, 0]);
+      const roof = addMesh(house, new THREE.ConeGeometry(2.75, 1.85, 4), roofMaterial, [0, 3.32, 0]);
+      roof.rotation.y = Math.PI / 4;
+      addMesh(house, new THREE.BoxGeometry(0.72, 1.55, 0.14), materials.wood, [0, 0.86, -1.62]);
+      for (const windowX of [-1.05, 1.05]) {
+        addMesh(house, new THREE.BoxGeometry(0.48, 0.55, 0.12), materials.window, [windowX, 1.56, -1.64]);
+        addMesh(house, new THREE.BoxGeometry(0.65, 0.1, 0.18), materials.paleWood, [windowX, 1.56, -1.72]);
+        addMesh(house, new THREE.BoxGeometry(0.1, 0.65, 0.18), materials.paleWood, [windowX, 1.56, -1.72]);
+      }
+      addMesh(house, new THREE.BoxGeometry(0.5, 1.2, 0.48), materials.brick, [1.05, 3.35, 0.5]);
+      addMesh(house, new THREE.BoxGeometry(0.68, 0.14, 0.62), materials.stone, [1.05, 4.02, 0.5]);
+      worldObstacles.push({ x: place.x + x, z: place.z + z, radius: 2 });
+    }
+    addMesh(root, new THREE.CylinderGeometry(0.94, 1.08, 0.38, 8), materials.darkStone, [0, 0.32, 0]);
+    addMesh(root, new THREE.DodecahedronGeometry(0.36, 0), materials.gold, [0, 0.78, 0]);
+    for (const [x, z, angle] of [[-2.5, 0, 0], [2.5, 0, 0], [0, 2.5, Math.PI / 2]]) {
+      addMesh(root, new THREE.BoxGeometry(1.7, 0.18, 0.46), materials.wood, [x, 0.47, z], [1, 1, 1], angle);
+      addMesh(root, new THREE.BoxGeometry(1.7, 0.12, 0.15), materials.paleWood, [x, 0.82, z], [1, 1, 1], angle);
+    }
+    const gatheringLantern = new THREE.PointLight("#ffc978", 1.5, 11, 2);
+    gatheringLantern.position.set(0, 2, 0);
+    root.add(gatheringLantern);
+    createLantern(root, -3.4, 0, -3.3);
+    createLantern(root, 3.4, 0, 3.3);
   } else if (place.kind === "obelisk") {
     addMesh(root, new THREE.CylinderGeometry(1.5, 2.1, 0.7, 7), materials.darkStone, [0, 0.34, 0]);
     addMesh(root, new THREE.CylinderGeometry(0.62, 0.98, 5.7, 5), materials.gold, [0, 3.3, 0], [1, 1, 1], 0.16);
@@ -701,6 +1033,24 @@ function buildLandmark(place) {
     for (const [x, z] of [[-2.8, -1], [2.8, -0.5], [-1.8, 2.5], [1.8, 2.6]]) {
       addMesh(root, new THREE.DodecahedronGeometry(0.75, 0), materials.stone, [x, 0.55, z]);
     }
+  } else if (place.kind === "ruins") {
+    addMesh(root, new THREE.CylinderGeometry(6.7, 7.1, 0.22, 12), materials.darkStone, [0, 0.12, 0]);
+    addMesh(root, new THREE.CylinderGeometry(4.2, 4.6, 0.12, 12), materials.stone, [0, 0.28, 0]);
+    for (const [x, z, height] of [
+      [-2.25, -1.2, 4.8], [2.25, -1.2, 4.8],
+      [-5, -4.3, 3.4], [5, -4.3, 2.5],
+      [-5, 3.9, 2.3], [4.9, 4, 4.1],
+    ]) {
+      addMesh(root, new THREE.CylinderGeometry(0.43, 0.58, height, 6), materials.cream, [x, height / 2 + 0.32, z]);
+      addMesh(root, new THREE.CylinderGeometry(0.62, 0.68, 0.26, 6), materials.stone, [x, height + 0.42, z]);
+      worldObstacles.push({ x: place.x + x, z: place.z + z, radius: 0.78 });
+    }
+    addMesh(root, new THREE.BoxGeometry(5.2, 0.62, 0.82), materials.cream, [0, 5.18, -1.2]);
+    addMesh(root, new THREE.BoxGeometry(2.2, 0.52, 0.76), materials.stone, [-3.4, 3.52, -4.3], [1, 1, 1], -0.2);
+    addMesh(root, new THREE.BoxGeometry(2.4, 0.46, 0.75), materials.cream, [3.7, 2.7, 4]);
+    addMesh(root, new THREE.CylinderGeometry(0.45, 0.58, 1.05, 6), materials.stone, [-3.15, 0.82, 0.5], [1, 1, 1], Math.PI / 2);
+    addMesh(root, new THREE.IcosahedronGeometry(0.48, 0), materials.gold, [0, 0.82, 0]);
+    createLantern(root, 0, 0, -3.1);
   } else {
     for (const x of [-2.4, 2.4]) {
       addMesh(root, new THREE.CylinderGeometry(0.42, 0.6, 5.5, 6), materials.cream, [x, 2.75, 0]);
@@ -884,7 +1234,7 @@ const position = new THREE.Vector3(spawn.x, terrainHeight(spawn.x, spawn.z), spa
 player.position.copy(position);
 
 const obstacleRadii = landmarks
-  .filter((place) => place.kind !== "pool")
+  .filter((place) => !["pool", "village", "ruins"].includes(place.kind))
   .map((place) => ({ x: place.x, z: place.z, radius: place.kind === "camp" ? 3.4 : 3.1 }));
 
 const destinationRing = new THREE.Mesh(
@@ -1092,6 +1442,16 @@ function updateMap() {
     mapContext.lineWidth = 3.2;
     mapContext.stroke();
   }
+  mapContext.beginPath();
+  riverPath.forEach(([x, z], index) => {
+    const px = center + x * scale;
+    const py = center + z * scale;
+    if (index === 0) mapContext.moveTo(px, py);
+    else mapContext.lineTo(px, py);
+  });
+  mapContext.strokeStyle = "#69aaa8";
+  mapContext.lineWidth = 4;
+  mapContext.stroke();
   for (let index = 0; index < EXPLORE_GRID_SIZE ** 2; index += 1) {
     if (exploredCells.has(index)) continue;
     const gridX = index % EXPLORE_GRID_SIZE;
@@ -1198,6 +1558,9 @@ function movePlayer(dx, dz) {
     (obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius,
   ) || worldObstacles.some(
     (obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.34,
+  ) || (
+    distanceToPath(x, z, riverPath) < 2.48 &&
+    Math.hypot(x - 27.9, z - 10.1) > 3.35
   );
   const nextX = THREE.MathUtils.clamp(position.x + dx, -WORLD_LIMIT, WORLD_LIMIT);
   if (!collides(nextX, position.z)) position.x = nextX;
@@ -1271,6 +1634,7 @@ function handlePointerUp(event) {
 }
 
 window.addEventListener("keydown", (event) => {
+  if (event.target instanceof HTMLElement && event.target.closest("select, input, textarea")) return;
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
   if (event.code === "Space" && !event.repeat) startHop();
   keys.add(event.code);
@@ -1344,6 +1708,7 @@ resize();
 function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
+  updateWorldEnvironment(delta);
   handleMovement(delta);
   if (jumpHeight > 0 || jumpVelocity > 0) {
     jumpHeight = Math.max(0, jumpHeight + jumpVelocity * delta);
@@ -1448,7 +1813,6 @@ function animate() {
     fireflyPositions[index * 3 + 1] = fly.y + Math.sin(clock.elapsedTime * 1.8 + fly.phase) * 0.34;
     fireflyPositions[index * 3] = fly.x + Math.sin(clock.elapsedTime * 0.55 + fly.phase) * 0.48;
   });
-  fireflies.material.opacity = 0.58 + (Math.sin(clock.elapsedTime * 2.3) + 1) * 0.16;
   fireflyGeometry.attributes.position.needsUpdate = true;
   destinationRing.rotation.y += delta * 0.9;
   updateHud();

@@ -33,6 +33,10 @@ and discovered places and your position are saved in this browser's local
 storage. Use **Sound off** in the top bar to opt in to generated ambient audio;
 sound is never started automatically.
 
-The landscape is generated from Three.js geometry at runtime; it includes
-layered hills, mixed groves, meadow flowers, drifting clouds, and small ambient
-fireflies without external art assets.
+The landscape is generated from Three.js geometry at runtime; wander a winding
+river and timber bridge, visit the lantern-lit Mossbell village and overgrown
+Elderhush ruins, or lose the path in denser groves and clearings. The sky,
+lighting, and fog shift through a full day and night, while clear weather, soft
+mist, and rain arrive on a gentle timer. Choose a weather state from the small
+atmosphere control to hold it, or return to Auto. The world uses original
+procedural geometry rather than external art assets.
