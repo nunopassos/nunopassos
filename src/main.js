@@ -7,6 +7,8 @@ const DISCOVERY_RADIUS = 4;
 const EXPLORE_CELL_SIZE = 4;
 const EXPLORE_GRID_SIZE = Math.ceil((MAP_RANGE * 2) / EXPLORE_CELL_SIZE);
 const PROGRESS_KEY = "wanderlight-progress-v1";
+const MIN_CAMERA_DISTANCE = 4.7;
+const MAX_CAMERA_DISTANCE = 16;
 const qualityToggle = document.querySelector("#quality-toggle");
 const lowPowerDevice =
   (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
@@ -324,8 +326,8 @@ function addPath(points) {
     const nx = -tangent.z;
     const nz = tangent.x;
     for (const side of [-1, 1]) {
-      const x = point.x + nx * 0.28 * side;
-      const z = point.z + nz * 0.28 * side;
+      const x = point.x + nx * 0.4 * side;
+      const z = point.z + nz * 0.4 * side;
       vertices.push(x, terrainHeight(x, z) + 0.065, z);
     }
     if (step > 0) {
@@ -339,7 +341,7 @@ function addPath(points) {
   geometry.computeVertexNormals();
   scene.add(new THREE.Mesh(
     geometry,
-    new THREE.MeshStandardMaterial({ color: "#aa9369", roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: "#b7a176", roughness: 1, side: THREE.DoubleSide }),
   ));
 }
 paths.forEach(addPath);
@@ -501,6 +503,74 @@ function addRiver() {
 }
 
 const river = addRiver();
+
+function addTrailLanterns() {
+  let seed = 16427;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const sites = [];
+  for (const path of paths) {
+    const length = path.slice(1).reduce(
+      (total, [x, z], index) => total + Math.hypot(x - path[index][0], z - path[index][1]),
+      0,
+    );
+    const curve = new THREE.CatmullRomCurve3(
+      path.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      false,
+      "catmullrom",
+      0.25,
+    );
+    const samples = Math.max(3, Math.floor(length / 7));
+    for (let index = 1; index < samples; index += 2) {
+      const point = curve.getPoint(index / samples);
+      const tangent = curve.getTangent(index / samples);
+      const side = sites.length % 2 === 0 ? 1 : -1;
+      const x = point.x - tangent.z * side * (1.05 + random() * 0.24);
+      const z = point.z + tangent.x * side * (1.05 + random() * 0.24);
+      if (landmarks.some((place) => Math.hypot(x - place.x, z - place.z) < 3.2)) continue;
+      if (sites.some((site) => Math.hypot(x - site.x, z - site.z) < 5.2)) continue;
+      sites.push({ x, z, lean: (random() - 0.5) * 0.12 });
+    }
+  }
+  const posts = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.055, 0.075, 1.45, 5),
+    materials.wood,
+    sites.length,
+  );
+  const lanterns = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.19, 0),
+    new THREE.MeshStandardMaterial({
+      color: "#ffe0a2",
+      emissive: "#d99945",
+      emissiveIntensity: 0.9,
+      roughness: 0.5,
+    }),
+    sites.length,
+  );
+  const matrix = new THREE.Matrix4();
+  sites.forEach((site, index) => {
+    const ground = terrainHeight(site.x, site.z);
+    matrix.compose(
+      new THREE.Vector3(site.x, ground + 0.72, site.z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, site.lean)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    posts.setMatrixAt(index, matrix);
+    matrix.compose(
+      new THREE.Vector3(site.x, ground + 1.55, site.z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), random() * Math.PI),
+      new THREE.Vector3(1, 1, 1),
+    );
+    lanterns.setMatrixAt(index, matrix);
+    lanterns.setColorAt(index, new THREE.Color().setHSL(0.1 + random() * 0.035, 0.62, 0.7));
+  });
+  posts.castShadow = true;
+  lanterns.castShadow = false;
+  scene.add(posts, lanterns);
+}
+addTrailLanterns();
 
 function addPines() {
   let seed = 79413;
@@ -1443,11 +1513,19 @@ const target = { x: null, z: null };
 let jumpHeight = 0;
 let jumpVelocity = 0;
 let travelSpeed = 0;
+const movementVelocity = new THREE.Vector2();
 let desiredFacingYaw = 0;
 let yaw = 0;
 let pitch = 0.32;
+let cameraDistance = 9.2;
+let targetCameraDistance = cameraDistance;
+let mapZoom = 1;
+const mapCenter = { x: 0, z: 0 };
 let dragging = false;
 let movedPointer = false;
+let pinchActive = false;
+let pinchDistance = null;
+const activePointers = new Map();
 let lastPointer = { x: 0, y: 0 };
 let dragOrigin = { x: 0, y: 0 };
 let toastTimer;
@@ -1456,6 +1534,9 @@ const pointer = new THREE.Vector2();
 const landmarkButtons = new Map();
 const minimap = document.querySelector("#minimap");
 const mapContext = minimap.getContext("2d");
+const mapCard = document.querySelector(".map-card");
+const atlasToggle = document.querySelector("#atlas-toggle");
+const waypointClear = document.querySelector("#clear-waypoint");
 let lastSavedPosition = { x: position.x, z: position.z };
 let saveTimer = 0;
 let lastExploredGridCell = null;
@@ -1518,11 +1599,20 @@ function makeLandmarkList() {
 }
 makeLandmarkList();
 
+const guidePanel = document.querySelector(".guide-panel");
+const guideToggle = document.querySelector("#guide-toggle");
+guideToggle.addEventListener("click", () => {
+  const expanded = guidePanel.classList.toggle("is-expanded");
+  guideToggle.setAttribute("aria-expanded", String(expanded));
+  guideToggle.textContent = expanded ? "CLOSE PLACES" : "PLACES +";
+});
+
 function setDestination(x, z) {
   target.x = THREE.MathUtils.clamp(x, -WORLD_LIMIT, WORLD_LIMIT);
   target.z = THREE.MathUtils.clamp(z, -WORLD_LIMIT, WORLD_LIMIT);
   destinationRing.position.set(target.x, terrainHeight(target.x, target.z) + 0.12, target.z);
   destinationRing.visible = true;
+  waypointClear.hidden = false;
   showToast("Your next little adventure awaits");
 }
 
@@ -1604,82 +1694,219 @@ async function toggleAmbientAudio() {
 
 document.querySelector("#audio-toggle").addEventListener("click", toggleAmbientAudio);
 
+function mapWorldToPixel(x, z) {
+  const size = minimap.width;
+  const range = MAP_RANGE / mapZoom;
+  const scale = size / (range * 2);
+  return {
+    x: size / 2 + (x - mapCenter.x) * scale,
+    y: size / 2 + (z - mapCenter.z) * scale,
+  };
+}
+
+function mapPixelToWorld(x, y) {
+  const range = MAP_RANGE / mapZoom;
+  const scale = (range * 2) / minimap.width;
+  return {
+    x: mapCenter.x + (x - minimap.width / 2) * scale,
+    z: mapCenter.z + (y - minimap.height / 2) * scale,
+  };
+}
+
+function isMapCellExplored(x, z) {
+  if (x < -MAP_RANGE || x >= MAP_RANGE || z < -MAP_RANGE || z >= MAP_RANGE) return false;
+  const gridX = Math.floor((x + MAP_RANGE) / EXPLORE_CELL_SIZE);
+  const gridZ = Math.floor((z + MAP_RANGE) / EXPLORE_CELL_SIZE);
+  return exploredCells.has(gridZ * EXPLORE_GRID_SIZE + gridX);
+}
+
 function updateMap() {
   const size = minimap.width;
   const center = size / 2;
-  const scale = size / (MAP_RANGE * 2);
+  const scale = size / ((MAP_RANGE / mapZoom) * 2);
+  const pixel = mapWorldToPixel;
   mapContext.clearRect(0, 0, size, size);
-  mapContext.fillStyle = "#dce4cf";
+  mapContext.fillStyle = "#e9e3cb";
   mapContext.fillRect(0, 0, size, size);
-  mapContext.strokeStyle = "rgba(90, 119, 88, .14)";
+
+  for (const [x, z, rx, rz, color] of [
+    [-34, -8, 25, 34, "rgba(87, 119, 91, .2)"],
+    [6, -34, 29, 19, "rgba(118, 144, 117, .16)"],
+    [1, 33, 25, 18, "rgba(207, 165, 104, .2)"],
+    [34, 20, 19, 25, "rgba(94, 157, 151, .17)"],
+  ]) {
+    const point = pixel(x, z);
+    mapContext.beginPath();
+    mapContext.ellipse(point.x, point.y, rx * scale, rz * scale, 0, 0, Math.PI * 2);
+    mapContext.fillStyle = color;
+    mapContext.fill();
+  }
+
+  mapContext.strokeStyle = "rgba(90, 119, 88, .16)";
   mapContext.lineWidth = 1;
   for (let grid = -2; grid <= 2; grid += 1) {
+    const x = pixel(mapCenter.x + grid * 20, mapCenter.z);
+    const z = pixel(mapCenter.x, mapCenter.z + grid * 20);
     mapContext.beginPath();
-    mapContext.moveTo(center + grid * 20 * scale, 0);
-    mapContext.lineTo(center + grid * 20 * scale, size);
+    mapContext.moveTo(x.x, 0);
+    mapContext.lineTo(x.x, size);
     mapContext.stroke();
     mapContext.beginPath();
-    mapContext.moveTo(0, center + grid * 20 * scale);
-    mapContext.lineTo(size, center + grid * 20 * scale);
+    mapContext.moveTo(0, z.y);
+    mapContext.lineTo(size, z.y);
     mapContext.stroke();
   }
+
+  mapContext.save();
+  mapContext.beginPath();
+  mapContext.rect(0, 0, size, size);
+  mapContext.clip();
   mapContext.lineCap = "round";
   mapContext.lineJoin = "round";
   for (const path of paths) {
     mapContext.beginPath();
     path.forEach(([x, z], index) => {
-      const px = center + x * scale;
-      const py = center + z * scale;
-      if (index === 0) mapContext.moveTo(px, py);
-      else mapContext.lineTo(px, py);
+      const point = pixel(x, z);
+      if (index === 0) mapContext.moveTo(point.x, point.y);
+      else mapContext.lineTo(point.x, point.y);
     });
-    mapContext.strokeStyle = "#c5b486";
-    mapContext.lineWidth = 3.2;
+    mapContext.strokeStyle = "#b29e70";
+    mapContext.lineWidth = Math.max(1.5, 3.2 * (mapZoom ** 0.25));
+    mapContext.stroke();
+    mapContext.strokeStyle = "rgba(255, 247, 220, .58)";
+    mapContext.lineWidth = Math.max(0.7, 0.9 * scale / 3);
     mapContext.stroke();
   }
   mapContext.beginPath();
   riverPath.forEach(([x, z], index) => {
-    const px = center + x * scale;
-    const py = center + z * scale;
-    if (index === 0) mapContext.moveTo(px, py);
-    else mapContext.lineTo(px, py);
+    const point = pixel(x, z);
+    if (index === 0) mapContext.moveTo(point.x, point.y);
+    else mapContext.lineTo(point.x, point.y);
   });
-  mapContext.strokeStyle = "#69aaa8";
-  mapContext.lineWidth = 4;
+  mapContext.strokeStyle = "#65a5a2";
+  mapContext.lineWidth = Math.max(2.4, 5.2 * (mapZoom ** 0.25));
   mapContext.stroke();
+  mapContext.strokeStyle = "rgba(219, 246, 224, .72)";
+  mapContext.lineWidth = Math.max(0.8, 1.4 * (mapZoom ** 0.25));
+  mapContext.stroke();
+
+  const cell = EXPLORE_CELL_SIZE * scale + 0.7;
+  mapContext.fillStyle = "rgba(34, 51, 45, .94)";
   for (let index = 0; index < EXPLORE_GRID_SIZE ** 2; index += 1) {
     if (exploredCells.has(index)) continue;
     const gridX = index % EXPLORE_GRID_SIZE;
     const gridZ = Math.floor(index / EXPLORE_GRID_SIZE);
-    const worldX = -MAP_RANGE + gridX * EXPLORE_CELL_SIZE;
-    const worldZ = -MAP_RANGE + gridZ * EXPLORE_CELL_SIZE;
-    const x = center + worldX * scale;
-    const y = center + worldZ * scale;
-    const cell = EXPLORE_CELL_SIZE * scale + 0.5;
-    mapContext.fillStyle = "rgba(39, 57, 48, .94)";
-    mapContext.fillRect(x, y, cell, cell);
+    const point = pixel(-MAP_RANGE + gridX * EXPLORE_CELL_SIZE, -MAP_RANGE + gridZ * EXPLORE_CELL_SIZE);
+    if (point.x + cell < 0 || point.x > size || point.y + cell < 0 || point.y > size) continue;
+    mapContext.fillRect(point.x, point.y, cell, cell);
   }
+
   landmarks.filter((place) => visited.has(place.name)).forEach((place) => {
-    const x = center + place.x * scale;
-    const y = center + place.z * scale;
-    mapContext.beginPath();
+    const point = pixel(place.x, place.z);
+    mapContext.save();
+    mapContext.translate(point.x, point.y);
+    mapContext.rotate(Math.PI / 4);
     mapContext.fillStyle = place.color;
-    mapContext.arc(x, y, 4.3, 0, Math.PI * 2);
-    mapContext.fill();
-    mapContext.strokeStyle = "#f8f5e9";
-    mapContext.lineWidth = 1.5;
-    mapContext.stroke();
+    mapContext.fillRect(-4.5, -4.5, 9, 9);
+    mapContext.strokeStyle = "#fff9e8";
+    mapContext.lineWidth = 1.6;
+    mapContext.strokeRect(-4.5, -4.5, 9, 9);
+    mapContext.restore();
+    if (mapCard.classList.contains("is-expanded")) {
+      mapContext.font = "600 10px Avenir, sans-serif";
+      mapContext.textBaseline = "middle";
+      mapContext.fillStyle = "#344c3e";
+      mapContext.fillText(place.name, point.x + 8, point.y - 7);
+    }
   });
-  const px = center + position.x * scale;
-  const pz = center + position.z * scale;
+
+  const playerPoint = pixel(position.x, position.z);
+  if (target.x !== null) {
+    const targetPoint = pixel(target.x, target.z);
+    mapContext.beginPath();
+    mapContext.setLineDash([5, 5]);
+    mapContext.moveTo(playerPoint.x, playerPoint.y);
+    mapContext.lineTo(targetPoint.x, targetPoint.y);
+    mapContext.strokeStyle = "#c9754e";
+    mapContext.lineWidth = 2;
+    mapContext.stroke();
+    mapContext.setLineDash([]);
+    mapContext.save();
+    mapContext.translate(targetPoint.x, targetPoint.y);
+    mapContext.rotate(Math.PI / 4);
+    mapContext.fillStyle = "#d58b55";
+    mapContext.fillRect(-5, -5, 10, 10);
+    mapContext.restore();
+  }
+
+  mapContext.save();
+  mapContext.translate(playerPoint.x, playerPoint.y);
+  mapContext.rotate(-desiredFacingYaw);
   mapContext.beginPath();
-  mapContext.fillStyle = "#c96f50";
-  mapContext.arc(px, pz, 6, 0, Math.PI * 2);
+  mapContext.moveTo(0, -9);
+  mapContext.lineTo(6, 7);
+  mapContext.lineTo(0, 4);
+  mapContext.lineTo(-6, 7);
+  mapContext.closePath();
+  mapContext.fillStyle = "#bb6246";
   mapContext.fill();
   mapContext.strokeStyle = "#fff8e9";
-  mapContext.lineWidth = 2.5;
+  mapContext.lineWidth = 2;
   mapContext.stroke();
+  mapContext.restore();
+  mapContext.restore();
 }
+
+function changeMapZoom(amount) {
+  mapZoom = THREE.MathUtils.clamp(mapZoom + amount, 1, 3);
+  lastInteractionTime = performance.now();
+  updateMap();
+}
+
+function clearWaypoint() {
+  target.x = null;
+  target.z = null;
+  destinationRing.visible = false;
+  waypointClear.hidden = true;
+  updateMap();
+  showToast("Waypoint cleared");
+}
+
+waypointClear.addEventListener("click", clearWaypoint);
+document.querySelector("#map-zoom-in").addEventListener("click", () => changeMapZoom(0.35));
+document.querySelector("#map-zoom-out").addEventListener("click", () => changeMapZoom(-0.35));
+document.querySelector("#map-center").addEventListener("click", () => {
+  mapCenter.x = position.x;
+  mapCenter.z = position.z;
+  updateMap();
+});
+atlasToggle.addEventListener("click", () => {
+  const expanded = mapCard.classList.toggle("is-expanded");
+  atlasToggle.setAttribute("aria-expanded", String(expanded));
+  atlasToggle.textContent = expanded ? "CLOSE" : "EXPAND";
+  updateMap();
+});
+minimap.addEventListener("click", (event) => {
+  const bounds = minimap.getBoundingClientRect();
+  const point = mapPixelToWorld(
+    ((event.clientX - bounds.left) / bounds.width) * minimap.width,
+    ((event.clientY - bounds.top) / bounds.height) * minimap.height,
+  );
+  if (Math.abs(point.x) > WORLD_LIMIT || Math.abs(point.z) > WORLD_LIMIT || !isMapCellExplored(point.x, point.z)) {
+    showToast("Walk a little closer to chart that part of the world");
+    return;
+  }
+  setDestination(point.x, point.z);
+  updateMap();
+});
+window.addEventListener("keydown", (event) => {
+  if (event.code === "Escape" && mapCard.classList.contains("is-expanded")) {
+    mapCard.classList.remove("is-expanded");
+    atlasToggle.setAttribute("aria-expanded", "false");
+    atlasToggle.textContent = "EXPAND";
+    updateMap();
+  }
+});
 
 function updateHud() {
   const nearest = landmarks
@@ -1708,7 +1935,6 @@ function updateHud() {
 }
 
 function handleMovement(delta) {
-  travelSpeed = 0;
   let forward = 0;
   let strafe = 0;
   if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
@@ -1716,34 +1942,41 @@ function handleMovement(delta) {
   if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
   if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
 
+  const desiredVelocity = new THREE.Vector2();
   if (forward || strafe) {
     target.x = null;
     target.z = null;
     destinationRing.visible = false;
+    waypointClear.hidden = true;
     const length = Math.hypot(forward, strafe);
     forward /= length;
     strafe /= length;
     const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 7.3 : 4.4;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
-    const dx = (strafe * cos - forward * sin) * speed * delta;
-    const dz = (-forward * cos - strafe * sin) * speed * delta;
-    travelSpeed = speed;
-    movePlayer(dx, dz);
+    desiredVelocity.set(
+      (strafe * cos - forward * sin) * speed,
+      (-forward * cos - strafe * sin) * speed,
+    );
   } else if (target.x !== null) {
     const dx = target.x - position.x;
     const dz = target.z - position.z;
     const distance = Math.hypot(dx, dz);
-    if (distance < 0.55) {
+    if (distance < 0.28) {
       target.x = null;
       target.z = null;
       destinationRing.visible = false;
+      waypointClear.hidden = true;
     } else {
-      const step = Math.min(distance, 3.8 * delta);
-      travelSpeed = 3.8;
-      movePlayer((dx / distance) * step, (dz / distance) * step);
+      const speed = Math.min(3.8, Math.max(0.9, distance * 2.4));
+      desiredVelocity.set((dx / distance) * speed, (dz / distance) * speed);
     }
   }
+
+  const acceleration = desiredVelocity.lengthSq() > movementVelocity.lengthSq() ? 9.5 : 12;
+  movementVelocity.lerp(desiredVelocity, 1 - Math.exp(-acceleration * delta));
+  movePlayer(movementVelocity.x * delta, movementVelocity.y * delta);
+  travelSpeed = movementVelocity.length();
 }
 
 function movePlayer(dx, dz) {
@@ -1767,7 +2000,7 @@ function movePlayer(dx, dz) {
   if (actualDistance > 0.0001) {
     desiredFacingYaw = Math.atan2(-movedX, -movedZ);
   } else {
-    travelSpeed = 0;
+    movementVelocity.multiplyScalar(0.12);
   }
 }
 
@@ -1791,6 +2024,18 @@ function updateVisitState() {
 function handlePointerDown(event) {
   if (event.button !== 0) return;
   lastInteractionTime = performance.now();
+  if (event.pointerType === "touch") {
+    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (activePointers.size >= 2) {
+      pinchActive = true;
+      movedPointer = true;
+      dragging = false;
+      const points = [...activePointers.values()];
+      pinchDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      renderer.domElement.setPointerCapture(event.pointerId);
+      return;
+    }
+  }
   dragging = true;
   movedPointer = false;
   lastPointer = { x: event.clientX, y: event.clientY };
@@ -1799,6 +2044,23 @@ function handlePointerDown(event) {
 }
 
 function handlePointerMove(event) {
+  if (activePointers.has(event.pointerId)) {
+    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+  if (pinchActive && activePointers.size >= 2) {
+    const points = [...activePointers.values()];
+    const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    if (pinchDistance && distance > 0) {
+      targetCameraDistance = THREE.MathUtils.clamp(
+        targetCameraDistance * (pinchDistance / distance),
+        MIN_CAMERA_DISTANCE,
+        MAX_CAMERA_DISTANCE,
+      );
+    }
+    pinchDistance = distance;
+    lastInteractionTime = performance.now();
+    return;
+  }
   if (!dragging) return;
   const dx = event.clientX - lastPointer.x;
   const dy = event.clientY - lastPointer.y;
@@ -1812,12 +2074,26 @@ function handlePointerMove(event) {
 }
 
 function handlePointerUp(event) {
-  if (!dragging) return;
-  lastInteractionTime = performance.now();
-  dragging = false;
+  if (event.pointerType === "touch") activePointers.delete(event.pointerId);
   if (renderer.domElement.hasPointerCapture(event.pointerId)) {
     renderer.domElement.releasePointerCapture(event.pointerId);
   }
+  if (pinchActive) {
+    if (activePointers.size === 0) {
+      pinchActive = false;
+      pinchDistance = null;
+      dragging = false;
+    } else {
+      const remainingPointer = activePointers.values().next().value;
+      lastPointer = { ...remainingPointer };
+      dragging = true;
+    }
+    lastInteractionTime = performance.now();
+    return;
+  }
+  if (!dragging) return;
+  lastInteractionTime = performance.now();
+  dragging = false;
   if (!movedPointer) {
     const bounds = renderer.domElement.getBoundingClientRect();
     pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
@@ -1898,7 +2174,38 @@ hopControl.addEventListener("click", startHop);
 renderer.domElement.addEventListener("pointerdown", handlePointerDown);
 renderer.domElement.addEventListener("pointermove", handlePointerMove);
 renderer.domElement.addEventListener("pointerup", handlePointerUp);
-renderer.domElement.addEventListener("pointercancel", () => { dragging = false; });
+renderer.domElement.addEventListener("pointercancel", (event) => {
+  activePointers.delete(event.pointerId);
+  if (activePointers.size < 2) {
+    pinchActive = false;
+    pinchDistance = null;
+  }
+  dragging = false;
+});
+renderer.domElement.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  targetCameraDistance = THREE.MathUtils.clamp(
+    targetCameraDistance + event.deltaY * 0.008,
+    MIN_CAMERA_DISTANCE,
+    MAX_CAMERA_DISTANCE,
+  );
+  lastInteractionTime = performance.now();
+}, { passive: false });
+
+document.querySelector("#camera-zoom-in").addEventListener("click", () => {
+  targetCameraDistance = Math.max(MIN_CAMERA_DISTANCE, targetCameraDistance - 1.2);
+  lastInteractionTime = performance.now();
+});
+document.querySelector("#camera-zoom-out").addEventListener("click", () => {
+  targetCameraDistance = Math.min(MAX_CAMERA_DISTANCE, targetCameraDistance + 1.2);
+  lastInteractionTime = performance.now();
+});
+document.querySelector("#camera-reset").addEventListener("click", () => {
+  yaw = 0;
+  pitch = 0.32;
+  targetCameraDistance = 9.2;
+  lastInteractionTime = performance.now();
+});
 
 function resize() {
   const width = window.innerWidth;
@@ -2056,7 +2363,8 @@ function animate(timestamp) {
   const locomotionState = jumpHeight > 0.08 ? "jump" : jogging ? "jog" : moving ? "walk" : turning ? "turn" : "idle";
   character.rotation.y += facingDelta * (1 - Math.exp(-delta * (moving ? 10 : 4)));
   const gait = elapsedTime * (locomotionState === "jog" ? 13 : 8.5);
-  const stride = locomotionState === "jog" ? 0.72 : 0.48;
+  const stride = (locomotionState === "jog" ? 0.72 : 0.48) *
+    THREE.MathUtils.clamp(travelSpeed / (jogging ? 7.3 : 4.4), 0, 1);
   legs.forEach((leg, index) => {
     const side = index === 0 ? 1 : -1;
     leg.rotation.x = moving ? Math.sin(gait + (side < 0 ? Math.PI : 0)) * stride : 0;
@@ -2067,7 +2375,8 @@ function animate(timestamp) {
     arm.rotation.z = locomotionState === "turn" ? Math.sign(facingDelta) * 0.1 : 0;
   });
   bodyRig.position.y = moving
-    ? Math.abs(Math.sin(gait * 0.5)) * (jogging ? 0.09 : 0.045)
+    ? Math.abs(Math.sin(gait * 0.5)) * (jogging ? 0.09 : 0.045) *
+      THREE.MathUtils.clamp(travelSpeed / (jogging ? 7.3 : 4.4), 0, 1)
     : Math.sin(elapsedTime * 1.7) * 0.018;
   bodyRig.rotation.z = moving ? Math.sin(gait) * 0.025 : 0;
   bodyRig.rotation.x = locomotionState === "jump" ? -0.07 : jogging ? -0.035 : 0;
@@ -2081,12 +2390,35 @@ function animate(timestamp) {
   playerHalo.material.opacity = moving ? 0.76 : 0.58;
 
   lookAtTarget.set(position.x, position.y + 1.42, position.z);
-  const distance = 9.2;
+  cameraDistance += (targetCameraDistance - cameraDistance) * (1 - Math.exp(-delta * 5.5));
   desiredCameraPosition.set(
-    lookAtTarget.x + Math.sin(yaw) * Math.cos(pitch) * distance,
-    lookAtTarget.y + Math.sin(pitch) * distance + 0.75,
-    lookAtTarget.z + Math.cos(yaw) * Math.cos(pitch) * distance,
+    lookAtTarget.x + Math.sin(yaw) * Math.cos(pitch) * cameraDistance,
+    lookAtTarget.y + Math.sin(pitch) * cameraDistance + 0.75,
+    lookAtTarget.z + Math.cos(yaw) * Math.cos(pitch) * cameraDistance,
   );
+  const cameraOffset = desiredCameraPosition.clone().sub(lookAtTarget);
+  const cameraLength = cameraOffset.length();
+  const cameraDirection = cameraOffset.normalize();
+  let safeCameraLength = cameraLength;
+  for (let sample = 1; sample <= 6; sample += 1) {
+    const fraction = sample / 6;
+    const x = lookAtTarget.x + cameraDirection.x * cameraLength * fraction;
+    const y = lookAtTarget.y + cameraDirection.y * cameraLength * fraction;
+    const z = lookAtTarget.z + cameraDirection.z * cameraLength * fraction;
+    if (y < terrainHeight(x, z) + 1.15) {
+      safeCameraLength = Math.max(MIN_CAMERA_DISTANCE, cameraLength * fraction - 0.55);
+      break;
+    }
+    if (sample >= 2 && worldObstacles.some(
+      (obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.48,
+    )) {
+      safeCameraLength = Math.max(MIN_CAMERA_DISTANCE, cameraLength * fraction - 0.75);
+      break;
+    }
+  }
+  if (safeCameraLength < cameraLength) {
+    desiredCameraPosition.copy(lookAtTarget).addScaledVector(cameraDirection, safeCameraLength);
+  }
   if (!cameraReady) {
     camera.position.copy(desiredCameraPosition);
     cameraLookTarget.copy(lookAtTarget);

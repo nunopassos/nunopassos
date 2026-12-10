@@ -19,7 +19,7 @@
           <span class="wordmark-mark" aria-hidden="true">✳</span>
           <span>WANDERLIGHT</span>
         </a>
-        <div class="topbar-note"><span class="live-dot"></span> Follow the lantern path · find eight quiet wonders</div>
+        <div class="topbar-note"><span class="live-dot"></span> A little world for the long way around</div>
         <button id="quality-toggle" class="quality-toggle" type="button" aria-pressed="false">
           AUTO · HIGH
         </button>
@@ -52,9 +52,9 @@
       </section>
 
       <aside class="guide-panel" aria-label="Explorer guide">
-        <div class="panel-kicker"><span class="sparkle">✦</span> YOUR LITTLE ATLAS</div>
-        <h1>Take the<br /><em>long way.</em></h1>
-        <p class="intro">Follow the old lantern path. Find eight quiet wonders, and let the world fill itself in.</p>
+        <div class="panel-kicker"><span class="sparkle">✦</span> NOTES FROM THE TRAIL</div>
+        <h1>A little<br /><em>elsewhere.</em></h1>
+        <p class="intro">Follow the lanterns through a living pocket-world. Take your time; the best bits are just off the path.</p>
 
         <div class="current-stop">
           <span class="stop-icon" aria-hidden="true">⌖</span>
@@ -68,6 +68,7 @@
         <div class="landmark-heading">
           <span class="eyebrow">PLACES TO FIND</span>
           <span id="found-count" class="found-count">0 / 8</span>
+          <button id="guide-toggle" class="guide-toggle" type="button" aria-expanded="false" aria-controls="landmark-list">PLACES +</button>
         </div>
         <nav id="landmark-list" class="landmark-list" aria-label="Landmarks"></nav>
 
@@ -75,21 +76,35 @@
           <div class="key-cluster" aria-hidden="true">
             <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
           </div>
-          <span>WASD to wander · Shift to jog<br />Space to hop · drag to look</span>
+          <span>WASD to wander · Shift to run<br />Space to hop · drag or scroll to look</span>
         </div>
       </aside>
 
       <section class="map-card" aria-label="World overview map">
         <div class="map-heading">
-          <span class="eyebrow">YOUR DISCOVERED WORLD</span>
-          <span class="map-compass" aria-hidden="true">N <i>↑</i></span>
+          <div class="map-title">
+            <span class="eyebrow">FIELD ATLAS</span>
+            <span class="map-compass" aria-hidden="true">N <i>↑</i></span>
+          </div>
+          <button id="atlas-toggle" class="map-expand" type="button" aria-expanded="false" aria-controls="minimap">EXPAND</button>
         </div>
-        <canvas id="minimap" width="240" height="240" aria-label="Map with fog over unexplored areas and markers for discovered landmarks"></canvas>
-        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> FOUND</div>
+        <canvas id="minimap" width="512" height="512" aria-label="Interactive map. Click an explored area to set a waypoint."></canvas>
+        <div class="map-actions" aria-label="Map controls">
+          <button id="map-zoom-out" type="button" aria-label="Zoom map out">−</button>
+          <button id="map-center" type="button" aria-label="Center map on you">CENTER</button>
+          <button id="clear-waypoint" type="button" aria-label="Clear waypoint" hidden>CLEAR</button>
+          <button id="map-zoom-in" type="button" aria-label="Zoom map in">+</button>
+        </div>
+        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> FOUND <span class="map-waypoint-dot"></span> WAYPOINT</div>
       </section>
 
+      <div class="camera-controls" role="group" aria-label="Camera controls">
+        <button id="camera-zoom-in" type="button" aria-label="Zoom camera in" title="Zoom in">+</button>
+        <button id="camera-zoom-out" type="button" aria-label="Zoom camera out" title="Zoom out">−</button>
+        <button id="camera-reset" type="button" aria-label="Reset camera behind you" title="Reset view">↺</button>
+      </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
-      <div class="bottom-hint"><span class="mouse-icon" aria-hidden="true"></span> CLICK TO WANDER <span class="hint-divider">·</span> DRAG TO LOOK</div>
+      <div class="bottom-hint"><span class="mouse-icon" aria-hidden="true"></span> CLICK TO WANDER <span class="hint-divider">·</span> DRAG TO LOOK <span class="hint-divider">·</span> SCROLL TO ZOOM</div>
       <section class="touch-controls" aria-label="Touch movement controls">
         <div class="touch-pad" role="group" aria-label="Move around">
           <button type="button" class="move-button move-up" data-move="KeyW" aria-label="Move forward">↑</button>
