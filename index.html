@@ -53,7 +53,7 @@
           <div class="key-cluster" aria-hidden="true">
             <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
           </div>
-          <span>Wander around<br />or drag to look</span>
+          <span>Wander around<br />or drag anywhere to look</span>
         </div>
       </aside>
 
@@ -68,6 +68,18 @@
 
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
       <div class="bottom-hint"><span class="mouse-icon" aria-hidden="true"></span> CLICK TO WANDER <span class="hint-divider">·</span> DRAG TO LOOK</div>
+      <section class="touch-controls" aria-label="Touch movement controls">
+        <div class="touch-pad" role="group" aria-label="Move around">
+          <button type="button" class="move-button move-up" data-move="KeyW" aria-label="Move forward">↑</button>
+          <button type="button" class="move-button move-left" data-move="KeyA" aria-label="Move left">←</button>
+          <button type="button" class="move-button move-down" data-move="KeyS" aria-label="Move backward">↓</button>
+          <button type="button" class="move-button move-right" data-move="KeyD" aria-label="Move right">→</button>
+        </div>
+        <button id="sprint-control" class="sprint-control" type="button" aria-label="Hold to jog">
+          <span aria-hidden="true">»</span><span>JOG</span>
+        </button>
+        <span class="touch-caption">DRAG WORLD TO LOOK</span>
+      </section>
       <div class="loading-screen" id="loading">
         <span class="loading-mark">✳</span>
         <span>Gathering the light...</span>
