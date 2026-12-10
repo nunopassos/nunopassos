@@ -56,8 +56,23 @@ button, a { font: inherit; }
   color: rgba(247, 243, 232, .69);
   font-size: 12px;
 }
+.audio-toggle {
+  margin-left: auto;
+  padding: 8px 10px;
+  color: #e8d8b8;
+  background: rgba(247, 243, 232, .08);
+  border: 1px solid rgba(247, 243, 232, .16);
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  transition: background .2s, border-color .2s;
+}
+.audio-toggle:hover, .audio-toggle:focus-visible { background: rgba(247, 243, 232, .15); border-color: rgba(247, 243, 232, .35); outline: none; }
+.audio-toggle[aria-pressed="true"] { color: #f0c77e; border-color: rgba(240, 199, 126, .42); }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #a7c7a2; box-shadow: 0 0 12px #a7c7a2; }
-.coordinates { display: grid; gap: 4px; margin-left: auto; text-align: right; font-size: 13px; letter-spacing: .08em; }
+.coordinates { display: grid; gap: 4px; margin-left: 28px; text-align: right; font-size: 13px; letter-spacing: .08em; }
 .eyebrow { color: #a3b3a5; font-size: 9px; font-weight: 700; letter-spacing: .17em; }
 
 .guide-panel {
@@ -124,6 +139,8 @@ h1 em { color: #e8c58f; font-weight: 500; }
 }
 .landmark-button:hover, .landmark-button:focus-visible { background: rgba(245, 239, 216, .09); outline: none; }
 .landmark-button:active { transform: translateX(2px); }
+.landmark-button:disabled { cursor: default; }
+.landmark-button:disabled:hover { background: transparent; }
 .landmark-icon { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; color: var(--place-color); background: rgba(247, 243, 232, .08); border: 1px solid rgba(247, 243, 232, .09); border-radius: 50%; font-size: 16px; }
 .landmark-copy { display: grid; flex: 1; gap: 3px; min-width: 0; }
 .landmark-copy strong { overflow: hidden; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
@@ -176,7 +193,8 @@ h1 em { color: #e8c58f; font-weight: 500; }
 @media (max-width: 760px) {
   .topbar { height: 66px; padding: 0 18px; }
   .topbar-note { margin-left: 16px; font-size: 10px; }
-  .coordinates { font-size: 10px; }
+  .audio-toggle { margin-left: auto; padding: 7px; font-size: 7px; }
+  .coordinates { margin-left: 12px; font-size: 10px; }
   .guide-panel { top: auto; bottom: 18px; left: 14px; width: min(292px, calc(100vw - 28px)); max-height: 46vh; padding: 16px; transform: none; }
   h1 { margin-top: 9px; font-size: 27px; }
   .intro { font-size: 10px; }
@@ -193,6 +211,7 @@ h1 em { color: #e8c58f; font-weight: 500; }
 
 @media (max-width: 400px) {
   .topbar-note { display: none; }
+  .coordinates { margin-left: 9px; }
   .map-card { width: 128px; }
   .bottom-hint { top: 218px; font-size: 6px; }
   .guide-panel { max-height: 48vh; }

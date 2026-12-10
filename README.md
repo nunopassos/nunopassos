@@ -25,3 +25,8 @@ project subpath. The Pages workflow builds and deploys changes pushed to `main`.
 
 Use **WASD** or the arrow keys to walk, **Shift** to jog, drag to look around,
 and click the ground or a place in the atlas to wander there.
+
+Landmarks are revealed as you approach them. The atlas uncovers as you explore,
+and discovered places and your position are saved in this browser's local
+storage. Use **Sound off** in the top bar to opt in to generated ambient audio;
+sound is never started automatically.
