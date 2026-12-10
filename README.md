@@ -23,19 +23,25 @@ Create a production build with `npm run build`. The Vite configuration uses
 relative asset paths, so the static app can be deployed from a GitHub Pages
 project subpath. The Pages workflow builds and deploys changes pushed to `main`.
 
-Use **WASD** or the arrow keys to walk, **Shift** to jog, drag to look around,
-and click the ground or a place in the atlas to wander there. On touch screens,
-hold the on-screen direction buttons to walk, hold **Jog** to move faster, and
-drag the world to look around.
+Use **WASD** or the arrow keys to walk, **Shift** to run, drag to look around,
+and use the mouse wheel or the on-screen camera controls to zoom. Click the
+ground or an explored area in the field atlas to set a waypoint; follow its
+dotted route, clear it from the atlas, or cancel it by moving. Discovered
+landmarks can also be selected from the guide. On touch screens, hold the
+direction buttons to walk, hold **Jog** to run, drag the world to look around,
+and pinch to zoom.
 
-Landmarks are revealed as you approach them. The atlas uncovers as you explore,
-and discovered places and your position are saved in this browser's local
-storage. Use **Sound off** in the top bar to opt in to generated ambient audio;
-sound is never started automatically.
+Landmarks are revealed as you approach them. Expand the field atlas to see the
+whole region, zoom it, center it on your position, and set waypoints in places
+you have explored. Discovered places, map exploration, and your position are
+saved in this browser's local storage. Use **Sound off** in the top bar to opt
+in to generated ambient audio; sound is never started automatically.
 
-The landscape is generated from Three.js geometry at runtime; wander a winding
-river and timber bridge, visit the lantern-lit Mossbell village and overgrown
-Elderhush ruins, or lose the path in denser groves and clearings. The sky,
+The landscape is generated from Three.js geometry at runtime; follow warm
+trail lanterns beside a winding river and timber bridge, visit Mossbell village
+and overgrown Elderhush ruins, or lose the path in denser groves and clearings.
+The third-person camera eases with your movement and checks terrain and
+obstacles, while locomotion accelerates and settles into a walk or run. The sky,
 lighting, and fog shift through a full day and night, while clear weather, soft
 mist, and rain arrive on a gentle timer. Choose a weather state from the small
 atmosphere control to hold it, or return to Auto. The world uses original
