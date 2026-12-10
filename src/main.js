@@ -1,1466 +1,653 @@
-import Phaser from "phaser";
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { SAVE_KEY, river, bridge, roads, houses, trees, areas, stall, marketCrate, groveBasin, sites, places, distanceToLine, isWalkable, recoverPosition, locationStatus, readProgress } from "./world.js";
+import { GROW_MS, TRADES, plotState, plant, harvest, trade } from "./economy.js";
 import "./style.css";
 
-const TILE = 32;
-const WORLD_WIDTH = 2240;
-const WORLD_HEIGHT = 1600;
-const SAVE_KEY = "wanderlight-valley-v1";
-const RIVER_WIDTH = 40;
-const riverPoints = [
-  { x: 1100, y: -70 },
-  { x: 1090, y: 180 },
-  { x: 1160, y: 365 },
-  { x: 1080, y: 520 },
-  { x: 1040, y: 650 },
-  { x: 1090, y: 800 },
-  { x: 1010, y: 960 },
-  { x: 940, y: 1110 },
-  { x: 980, y: 1420 },
-  { x: 1050, y: 1580 },
-];
+const $ = (selector) => document.querySelector(selector);
+const clamp = THREE.MathUtils.clamp;
+const palettes = { fern: 0x527c70, blue: 0x6b7896, rose: 0xa17776, moss: 0x89935b };
 
-const landmarks = [
-  { name: "Fernwake Meadow", note: "The flowers catch the morning sun", x: 400, y: 350 },
-  { name: "Mossbell Village", note: "A few warm windows by the river", x: 800, y: 670 },
-  { name: "Willowmere Bridge", note: "A quiet crossing over clear water", x: 1080, y: 625 },
-  { name: "Bluebell Hollow", note: "A soft place beneath the old trees", x: 420, y: 1050 },
-  { name: "Elderhush Ruins", note: "Stonework slowly returning to green", x: 1390, y: 970 },
-  { name: "High Fern Lookout", note: "A long view over the valley", x: 1420, y: 300 },
-  { name: "Hearthlight Orchard", note: "Old fruit trees lean into the sun", x: 1875, y: 370 },
-  { name: "Reedwhisper Pool", note: "The reeds keep the water's quiet", x: 1840, y: 1260 },
-  { name: "Foxglove Ridge", note: "A little hill above the southern path", x: 700, y: 1410 },
-];
-
-const keepPlaces = [
-  { x: 600, y: 610, title: "Leave a flower", kind: "flower", message: "You left a little flower by the lantern." },
-  { x: 840, y: 680, title: "Leave a flower", kind: "flower", message: "A quiet wish rests beside the old well." },
-  { x: 1382, y: 981, title: "Leave a flower", kind: "flower", message: "A tiny bloom now grows among the ruins." },
-  { x: 910, y: 720, title: "Warm the doorstep", kind: "home", message: "A little warmth stays by the village door." },
-  { x: 1420, y: 315, title: "Rest at the lookout", kind: "rest", message: "You left a soft place to pause above the valley." },
-  { x: 1850, y: 420, title: "Leave an orchard light", kind: "light", message: "A small light glows beneath the old trees." },
-  { x: 1810, y: 1300, title: "Remember the pool", kind: "memory", message: "A quiet memory rests beside the reeds." },
-  { x: 610, y: 1250, title: "Rest on the ridge", kind: "rest", message: "The ridge keeps a little room for resting." },
-];
-
-const paths = [
-  [{ x: 330, y: 680 }, { x: 525, y: 640 }, { x: 690, y: 640 }, { x: 810, y: 680 }, { x: 925, y: 700 }],
-  [{ x: 690, y: 640 }, { x: 770, y: 555 }, { x: 900, y: 540 }, { x: 1018, y: 590 }, { x: 1080, y: 625 }, { x: 1170, y: 660 }],
-  [{ x: 1080, y: 625 }, { x: 1200, y: 735 }, { x: 1280, y: 840 }, { x: 1380, y: 950 }],
-  [{ x: 690, y: 640 }, { x: 610, y: 500 }, { x: 510, y: 430 }, { x: 420, y: 350 }],
-  [{ x: 690, y: 640 }, { x: 560, y: 795 }, { x: 485, y: 930 }, { x: 420, y: 1050 }],
-  [{ x: 1170, y: 660 }, { x: 1290, y: 515 }, { x: 1370, y: 395 }, { x: 1420, y: 300 }],
-  [{ x: 1420, y: 300 }, { x: 1550, y: 250 }, { x: 1690, y: 265 }, { x: 1795, y: 330 }, { x: 1875, y: 370 }],
-  [{ x: 1380, y: 950 }, { x: 1510, y: 1005 }, { x: 1640, y: 1080 }, { x: 1770, y: 1170 }, { x: 1840, y: 1260 }],
-  [{ x: 420, y: 1050 }, { x: 460, y: 1190 }, { x: 560, y: 1310 }, { x: 700, y: 1410 }, { x: 835, y: 1490 }],
-];
-
-const buildings = [
-  { x: 760, y: 632, key: "cottage", radius: 32 },
-  { x: 875, y: 622, key: "cottage-moss", radius: 31 },
-  { x: 817, y: 748, key: "cottage", radius: 31 },
-  { x: 1770, y: 455, key: "cottage-moss", radius: 31 },
-  { x: 1940, y: 490, key: "cottage", radius: 32 },
-];
-
-const interactions = keepPlaces;
-const visitedPlaces = new Set();
-const rememberedTraces = [];
-const obstacles = [];
-const touchInput = { up: false, down: false, left: false, right: false, stroll: false };
-const characterPalettes = [
-  { id: "fern", coat: "#466c62", highlight: "#527c70", trim: "#e1c077", hair: "#493d36", skin: "#e4b98e", trousers: "#473f38" },
-  { id: "blue", coat: "#4b5e79", highlight: "#6b7896", trim: "#e4cf91", hair: "#584b43", skin: "#e4b98e", trousers: "#484653" },
-  { id: "rose", coat: "#805c64", highlight: "#a17776", trim: "#edce8f", hair: "#58463b", skin: "#e4b98e", trousers: "#554640" },
-  { id: "moss", coat: "#697248", highlight: "#89935b", trim: "#e5c986", hair: "#433e35", skin: "#e4b98e", trousers: "#4b493c" },
-];
-const traceKinds = new Set(["flower", "rest", "light", "memory", "home"]);
-const defaultIdentity = { name: "", palette: "fern", mood: "long-way" };
-
-function randomGenerator(seed) {
-  let value = seed >>> 0;
-  return () => {
-    value = (value * 1664525 + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
-}
-
-function distanceBetween(a, b) {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-function distanceToSegment(point, start, end) {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const lengthSquared = dx * dx + dy * dy;
-  const t = lengthSquared === 0
-    ? 0
-    : Phaser.Math.Clamp(((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared, 0, 1);
-  return Math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy));
-}
-
-function distanceFromRiver(x, y) {
-  const point = { x, y };
-  let distance = Number.POSITIVE_INFINITY;
-  for (let index = 0; index < riverPoints.length - 1; index += 1) {
-    distance = Math.min(distance, distanceToSegment(point, riverPoints[index], riverPoints[index + 1]));
-  }
-  return distance;
-}
-
-function distanceFromPath(x, y, path) {
-  const point = { x, y };
-  let distance = Number.POSITIVE_INFINITY;
-  for (let index = 0; index < path.length - 1; index += 1) {
-    distance = Math.min(distance, distanceToSegment(point, path[index], path[index + 1]));
-  }
-  return distance;
-}
-
-function drawCurvedPath(context, points) {
-  context.beginPath();
-  context.moveTo(points[0].x, points[0].y);
-  for (let index = 1; index < points.length - 1; index += 1) {
-    const midpointX = (points[index].x + points[index + 1].x) / 2;
-    const midpointY = (points[index].y + points[index + 1].y) / 2;
-    context.quadraticCurveTo(points[index].x, points[index].y, midpointX, midpointY);
-  }
-  const last = points[points.length - 1];
-  context.lineTo(last.x, last.y);
-}
-
-function addCanvasTexture(scene, key, canvas) {
-  scene.textures.addCanvas(key, canvas);
-}
-
-function addCharacterTexture(scene, key, palette) {
-  const texture = scene.textures.addCanvas(key, makePlayerCanvas(palette));
-  texture.remove("__BASE");
-  for (let row = 0; row < 4; row += 1) {
-    for (let frame = 0; frame < 3; frame += 1) {
-      texture.add(row * 3 + frame, 0, frame * 24, row * 32, 24, 32);
-    }
-  }
-}
-
-function makeWildlifeCanvas(kind) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 48;
-  canvas.height = 24;
-  const context = canvas.getContext("2d");
-  for (let frame = 0; frame < 2; frame += 1) {
-    const offset = frame * 24;
-    if (kind === "bird") {
-      context.fillStyle = "rgba(35, 51, 40, .25)";
-      context.fillRect(offset + 4, 17, 15, 2);
-      context.fillStyle = "#526a58";
-      context.fillRect(offset + 6, 9 + frame, 11, 6);
-      context.fillRect(offset + 14, 7, 6, 6);
-      context.fillStyle = "#7b9270";
-      context.fillRect(offset + 8, 8 + frame, 7, 5);
-      context.fillStyle = "#d39b63";
-      context.fillRect(offset + 19, 9, 3, 2);
-      context.fillRect(offset + 9, 15, 2, 3);
-      context.fillRect(offset + 15, 15, 2, 3);
-    } else {
-      context.fillStyle = "rgba(35, 51, 40, .22)";
-      context.fillRect(offset + 3, 19, 17, 2);
-      context.fillStyle = "#d8d1b6";
-      context.fillRect(offset + 5, 11 - frame, 12, 8);
-      context.fillRect(offset + 13, 8 - frame, 7, 7);
-      context.fillRect(offset + 14, 3 - frame, 3, 8);
-      context.fillRect(offset + 18, 5 - frame, 2, 7);
-      context.fillStyle = "#f0e8d2";
-      context.fillRect(offset + 5, 12 - frame, 5, 5);
-      context.fillStyle = "#9e745a";
-      context.fillRect(offset + 18, 10 - frame, 1, 1);
-      context.fillRect(offset + 2, 12 - frame, 4, 4);
-    }
-  }
-  return canvas;
-}
-
-function drawGroundCanvas() {
-  const canvas = document.createElement("canvas");
-  canvas.width = WORLD_WIDTH;
-  canvas.height = WORLD_HEIGHT;
-  const context = canvas.getContext("2d");
-  const random = randomGenerator(48192);
-  const grass = ["#88a96e", "#8dac72", "#84a469", "#91ad72", "#86a66b"];
-
-  context.fillStyle = "#83a268";
-  context.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-  for (let y = 0; y < WORLD_HEIGHT; y += TILE) {
-    for (let x = 0; x < WORLD_WIDTH; x += TILE) {
-      let shade = grass[Math.floor(random() * grass.length)];
-      const inMeadow = Math.hypot(x - 420, y - 350) < 225 ||
-        Math.hypot(x - 420, y - 1050) < 180 ||
-        Math.hypot(x - 1875, y - 370) < 170 ||
-        Math.hypot(x - 1840, y - 1260) < 170 ||
-        Math.hypot(x - 700, y - 1410) < 145;
-      if (inMeadow && random() < 0.62) shade = random() < 0.5 ? "#91ad73" : "#8eaa6e";
-      if (x > 1450 && y > 780 && random() < 0.24) shade = "#789362";
-      context.fillStyle = shade;
-      context.fillRect(x, y, TILE, TILE);
-      if (random() < 0.58) {
-        context.fillStyle = random() < 0.5 ? "rgba(54, 83, 55, .13)" : "rgba(205, 200, 132, .16)";
-        context.fillRect(x + Math.floor(random() * 24), y + Math.floor(random() * 24), 3 + random() * 5, 3);
-      }
-      if (random() < 0.31) {
-        context.fillStyle = "#516e4d";
-        const tuftX = x + 5 + Math.floor(random() * 20);
-        const tuftY = y + 6 + Math.floor(random() * 18);
-        context.fillRect(tuftX, tuftY, 2, 5);
-        context.fillRect(tuftX + 3, tuftY + 2, 2, 4);
-      }
-    }
-  }
-
-  context.fillStyle = "#809269";
-  context.beginPath();
-  context.moveTo(0, 0);
-  context.lineTo(WORLD_WIDTH, 0);
-  context.lineTo(WORLD_WIDTH, 78);
-  context.lineTo(1520, 140);
-  context.lineTo(1330, 89);
-  context.lineTo(1150, 155);
-  context.lineTo(960, 82);
-  context.lineTo(790, 145);
-  context.lineTo(605, 83);
-  context.lineTo(420, 148);
-  context.lineTo(245, 90);
-  context.lineTo(0, 153);
-  context.closePath();
-  context.fill();
-  context.fillStyle = "rgba(211, 199, 144, .2)";
-  for (let index = 0; index < 19; index += 1) {
-    const x = index * 98 - 20;
-    const y = 75 + Math.floor(random() * 46);
-    context.fillRect(x, y, 34 + Math.floor(random() * 38), 4);
-  }
-
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  drawCurvedPath(context, riverPoints);
-  context.strokeStyle = "#6e8d6a";
-  context.lineWidth = 120;
-  context.stroke();
-  drawCurvedPath(context, riverPoints);
-  context.strokeStyle = "#6e9a91";
-  context.lineWidth = 98;
-  context.stroke();
-  drawCurvedPath(context, riverPoints);
-  context.strokeStyle = "#619a95";
-  context.lineWidth = 82;
-  context.stroke();
-  drawCurvedPath(context, riverPoints);
-  context.strokeStyle = "#75b5a6";
-  context.lineWidth = 68;
-  context.stroke();
-  drawCurvedPath(context, riverPoints);
-  context.strokeStyle = "rgba(188, 220, 167, .42)";
-  context.lineWidth = 3;
-  context.setLineDash([12, 21]);
-  context.stroke();
-  context.setLineDash([]);
-
-  for (const path of paths) {
-    drawCurvedPath(context, path);
-    context.strokeStyle = "rgba(83, 84, 55, .26)";
-    context.lineWidth = 42;
-    context.stroke();
-    drawCurvedPath(context, path);
-    context.strokeStyle = "#b5a879";
-    context.lineWidth = 34;
-    context.stroke();
-    drawCurvedPath(context, path);
-    context.strokeStyle = "#c8b98c";
-    context.lineWidth = 25;
-    context.stroke();
-    context.strokeStyle = "rgba(236, 220, 173, .35)";
-    context.lineWidth = 2;
-    context.setLineDash([3, 10]);
-    context.stroke();
-    context.setLineDash([]);
-  }
-
-  drawBridge(context);
-  drawFlowerBeds(context, random);
-  drawLantern(context, 600, 610);
-  drawWell(context, 840, 680);
-  drawRuins(context, 1390, 970);
-  drawSign(context, 1095, 658);
-  drawBench(context, 1420, 315);
-  drawBench(context, 1850, 420);
-  drawBench(context, 1810, 1300);
-  drawOrchard(context, random);
-  return canvas;
-}
-
-function drawBench(context, x, y) {
-  context.fillStyle = "rgba(45, 59, 41, .2)";
-  context.fillRect(x - 17, y + 5, 36, 7);
-  context.fillStyle = "#735c40";
-  context.fillRect(x - 15, y - 4, 30, 5);
-  context.fillStyle = "#b08a5b";
-  context.fillRect(x - 14, y - 7, 28, 4);
-  context.fillRect(x - 12, y + 1, 3, 8);
-  context.fillRect(x + 9, y + 1, 3, 8);
-}
-
-function drawOrchard(context, random) {
-  const fruit = ["#c86d4d", "#e0ae5b", "#d67b53"];
-  for (let index = 0; index < 85; index += 1) {
-    const x = 1700 + random() * 360;
-    const y = 235 + random() * 300;
-    if (paths.some((path) => distanceFromPath(x, y, path) < 46)) continue;
-    if (Math.hypot(x - 1875, y - 370) < 48) continue;
-    context.fillStyle = fruit[index % fruit.length];
-    context.fillRect(Math.round(x / 4) * 4, Math.round(y / 4) * 4, 3, 3);
-    context.fillStyle = "#6f8b58";
-    context.fillRect(Math.round(x / 4) * 4 + 1, Math.round(y / 4) * 4 - 2, 1, 2);
-  }
-}
-
-function drawBridge(context) {
-  context.fillStyle = "rgba(43, 61, 49, .28)";
-  context.fillRect(1006, 604, 151, 42);
-  context.fillStyle = "#74583f";
-  context.fillRect(1003, 599, 151, 39);
-  context.fillStyle = "#ab8254";
-  context.fillRect(1006, 601, 145, 33);
-  for (let index = 0; index < 8; index += 1) {
-    const y = 603 + index * 4;
-    context.fillStyle = index % 2 ? "#c39a66" : "#9d764e";
-    context.fillRect(1008, y, 142, 2);
-    context.fillStyle = "rgba(63, 54, 41, .32)";
-    context.fillRect(1008, y + 2, 142, 1);
-  }
-  context.fillStyle = "#65523a";
-  for (const x of [1010, 1146]) {
-    context.fillRect(x, 595, 4, 9);
-    context.fillRect(x, 634, 4, 9);
-  }
-  context.fillStyle = "#d4b77a";
-  context.fillRect(1013, 596, 132, 2);
-  context.fillRect(1013, 639, 132, 2);
-}
-
-function drawFlowerBeds(context, random) {
-  const clearings = [
-    { x: 420, y: 350, radius: 170 },
-    { x: 420, y: 1050, radius: 145 },
-    { x: 605, y: 835, radius: 80 },
-    { x: 1480, y: 430, radius: 85 },
-  ];
-  const colors = ["#f3d37e", "#e7c4c0", "#efe1a4", "#c5d391", "#f0e2c7"];
-  for (let index = 0; index < 560; index += 1) {
-    const x = random() * WORLD_WIDTH;
-    const y = random() * WORLD_HEIGHT;
-    const clearing = clearings.find((place) => Math.hypot(place.x - x, place.y - y) < place.radius);
-    if (!clearing || distanceFromRiver(x, y) < 65) continue;
-    if (paths.some((path) => distanceFromPath(x, y, path) < 47)) continue;
-    const size = random() < 0.23 ? 3 : 2;
-    context.fillStyle = colors[Math.floor(random() * colors.length)];
-    context.fillRect(Math.round(x / 4) * 4, Math.round(y / 4) * 4, size, size);
-    if (size === 3) {
-      context.fillStyle = "#6e8c5c";
-      context.fillRect(Math.round(x / 4) * 4, Math.round(y / 4) * 4 + 3, 2, 3);
-    }
-  }
-}
-
-function drawLantern(context, x, y) {
-  context.fillStyle = "rgba(249, 202, 111, .14)";
-  context.fillRect(x - 20, y - 32, 40, 40);
-  context.fillStyle = "#594a39";
-  context.fillRect(x - 2, y - 15, 4, 20);
-  context.fillStyle = "#73533a";
-  context.fillRect(x - 6, y - 20, 12, 8);
-  context.fillStyle = "#f4d184";
-  context.fillRect(x - 3, y - 18, 6, 5);
-  context.fillStyle = "#3e563f";
-  context.fillRect(x - 7, y + 4, 14, 3);
-}
-
-function drawWell(context, x, y) {
-  context.fillStyle = "rgba(49, 62, 45, .2)";
-  context.fillRect(x - 20, y - 9, 40, 25);
-  context.fillStyle = "#65765c";
-  context.fillRect(x - 14, y - 11, 28, 18);
-  context.fillStyle = "#9caa85";
-  context.fillRect(x - 11, y - 9, 22, 14);
-  context.fillStyle = "#527a76";
-  context.fillRect(x - 8, y - 6, 16, 8);
-  context.fillStyle = "#725b41";
-  context.fillRect(x - 13, y - 17, 3, 8);
-  context.fillRect(x + 10, y - 17, 3, 8);
-  context.fillStyle = "#bc9660";
-  context.fillRect(x - 15, y - 18, 31, 3);
-}
-
-function drawRuins(context, x, y) {
-  context.fillStyle = "rgba(48, 62, 46, .22)";
-  context.fillRect(x - 60, y - 19, 122, 42);
-  context.fillStyle = "#65745d";
-  for (const [stoneX, stoneY, width, height] of [
-    [-50, -19, 25, 16], [-23, -15, 20, 12], [0, -21, 28, 17], [30, -15, 23, 12], [48, -19, 14, 17],
-    [-43, 2, 18, 12], [-11, 4, 29, 11], [25, 2, 24, 13],
-  ]) {
-    context.fillRect(x + stoneX, y + stoneY, width, height);
-    context.fillStyle = "#91a17e";
-    context.fillRect(x + stoneX + 3, y + stoneY + 2, Math.max(5, width - 9), 3);
-    context.fillStyle = "#65745d";
-  }
-  context.fillStyle = "#71905e";
-  context.fillRect(x - 39, y - 1, 9, 4);
-  context.fillRect(x + 11, y - 14, 12, 4);
-  context.fillStyle = "#d5ca91";
-  context.fillRect(x - 4, y - 1, 3, 3);
-}
-
-function drawSign(context, x, y) {
-  context.fillStyle = "#5c4936";
-  context.fillRect(x - 2, y - 18, 4, 23);
-  context.fillStyle = "#a17b4d";
-  context.fillRect(x - 15, y - 22, 30, 11);
-  context.fillStyle = "#d1b27b";
-  context.fillRect(x - 12, y - 20, 24, 2);
-  context.fillStyle = "#596844";
-  context.fillRect(x - 8, y - 16, 14, 2);
-}
-
-function makeTreeCanvas(variant) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 48;
-  canvas.height = 64;
-  const context = canvas.getContext("2d");
-  const crowns = variant === 0
-    ? ["#3e6349", "#507952", "#60875a", "#759660"]
-    : variant === 2
-      ? ["#4c6947", "#668454", "#81985d", "#a3a568"]
-      : ["#42664c", "#587c51", "#6a8857", "#809763"];
-  context.fillStyle = "rgba(34, 52, 39, .2)";
-  context.fillRect(7, 49, 36, 8);
-  context.fillStyle = "#684e38";
-  context.fillRect(19, 36, 11, 20);
-  context.fillStyle = "#95734a";
-  context.fillRect(22, 38, 4, 14);
-  context.fillStyle = crowns[0];
-  context.fillRect(10, 20, 29, 25);
-  context.fillRect(15, 11, 20, 37);
-  context.fillRect(6, 23, 36, 18);
-  context.fillStyle = crowns[1];
-  context.fillRect(12, 16, 23, 27);
-  context.fillRect(7, 25, 35, 13);
-  context.fillStyle = crowns[2];
-  context.fillRect(14, 13, 16, 17);
-  context.fillRect(10, 22, 13, 12);
-  context.fillStyle = crowns[3];
-  context.fillRect(15, 15, 8, 7);
-  context.fillRect(11, 25, 5, 5);
-  context.fillStyle = "rgba(35, 69, 48, .55)";
-  context.fillRect(31, 26, 7, 10);
-  context.fillRect(26, 39, 8, 4);
-  if (variant === 2) {
-    context.fillStyle = "#d87555";
-    context.fillRect(13, 30, 3, 3);
-    context.fillRect(30, 21, 3, 3);
-    context.fillStyle = "#e6bd68";
-    context.fillRect(22, 35, 3, 3);
-  }
-  return canvas;
-}
-
-function makeCottageCanvas(mossRoof = false) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 80;
-  canvas.height = 72;
-  const context = canvas.getContext("2d");
-  context.fillStyle = "rgba(40, 57, 42, .24)";
-  context.fillRect(8, 47, 66, 17);
-  context.fillStyle = "#d9c397";
-  context.fillRect(14, 26, 54, 35);
-  context.fillStyle = "#ac8d62";
-  context.fillRect(19, 30, 42, 30);
-  context.fillStyle = "#dbc69b";
-  context.fillRect(23, 32, 34, 28);
-  context.fillStyle = mossRoof ? "#667e55" : "#a85f47";
-  context.fillRect(8, 18, 65, 16);
-  context.fillRect(14, 10, 52, 10);
-  context.fillRect(20, 4, 40, 8);
-  context.fillRect(24, 0, 30, 6);
-  context.fillStyle = mossRoof ? "#80946a" : "#c17a56";
-  context.fillRect(18, 16, 43, 4);
-  context.fillRect(13, 27, 55, 3);
-  context.fillStyle = "#6b5940";
-  context.fillRect(37, 43, 12, 18);
-  context.fillStyle = "#8c6846";
-  context.fillRect(38, 44, 9, 17);
-  context.fillStyle = "#edcf83";
-  context.fillRect(20, 38, 9, 10);
-  context.fillRect(56, 38, 8, 10);
-  context.fillStyle = "#f2d89a";
-  context.fillRect(22, 40, 5, 6);
-  context.fillRect(58, 40, 4, 6);
-  context.fillStyle = "#6e5038";
-  context.fillRect(19, 35, 11, 2);
-  context.fillRect(55, 35, 10, 2);
-  return canvas;
-}
-
-function makePlayerCanvas(palette = characterPalettes[0]) {
-  const frameWidth = 24;
-  const frameHeight = 32;
-  const canvas = document.createElement("canvas");
-  canvas.width = frameWidth * 3;
-  canvas.height = frameHeight * 4;
-  const context = canvas.getContext("2d");
-  const pixel = (frame, row, x, y, width, height, color) => {
-    context.fillStyle = color;
-    context.fillRect(frame * frameWidth + x, row * frameHeight + y, width, height);
-  };
-
-  for (let row = 0; row < 4; row += 1) {
-    for (let frame = 0; frame < 3; frame += 1) {
-      const step = frame === 1 ? 2 : frame === 2 ? -1 : 0;
-      pixel(frame, row, 5, 27, 14, 3, "rgba(36, 49, 39, .35)");
-      pixel(frame, row, 8, 6, 9, 9, palette.skin);
-      pixel(frame, row, 7, 5, 11, 7, palette.hair);
-      pixel(frame, row, 9, 3, 8, 5, palette.hair);
-      pixel(frame, row, 7, 9, 3, 5, palette.hair);
-      pixel(frame, row, 15, 9, 3, 4, palette.hair);
-      if (row === 0) {
-        pixel(frame, row, 10, 10, 1, 1, "#493d36");
-        pixel(frame, row, 15, 10, 1, 1, "#493d36");
-      } else if (row === 1 || row === 2) {
-        const eyeX = row === 1 ? 15 : 8;
-        pixel(frame, row, eyeX, 10, 1, 1, "#493d36");
-      }
-      pixel(frame, row, 7, 14, 11, 10, palette.coat);
-      pixel(frame, row, 7, 15, 11, 3, palette.highlight);
-      pixel(frame, row, 6, 16, 2, 6, palette.skin);
-      pixel(frame, row, 17, 16, 2, 6, palette.skin);
-      pixel(frame, row, 8, 21, 9, 3, palette.trim);
-      pixel(frame, row, 8 + (row === 1 ? 1 : 0), 23 + step, 4, 5 - Math.abs(step), palette.trousers);
-      pixel(frame, row, 13 + (row === 2 ? -1 : 0), 23 - step, 4, 5 + Math.abs(step), palette.trousers);
-      pixel(frame, row, 7, 28 + Math.max(0, step), 6, 2, "#c79669");
-      pixel(frame, row, 13, 28 + Math.max(0, -step), 6, 2, "#c79669");
-      pixel(frame, row, 8, 14, 9, 2, palette.trim);
-    }
-  }
-  return canvas;
-}
-
-function readProgress() {
+const progress = readProgress(localStorage);
+function save() {
   try {
-    const value = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
-    if (!value || ![1, 2].includes(value.version)) {
-      return { x: 690, y: 670, visited: [], traces: [], identity: { ...defaultIdentity } };
-    }
-    const visited = Array.isArray(value.visited)
-      ? value.visited.filter((name) => landmarks.some((place) => place.name === name))
-      : [];
-    const savedTraces = Array.isArray(value.traces) ? value.traces : [];
-    const legacyFlowers = Array.isArray(value.flowers)
-      ? value.flowers.map((flower) => ({ ...flower, kind: "flower" }))
-      : [];
-    const traces = [...legacyFlowers, ...savedTraces]
-      .filter((trace) =>
-        trace &&
-        traceKinds.has(trace.kind) &&
-        Number.isFinite(trace.x) &&
-        Number.isFinite(trace.y) &&
-        trace.x >= 0 &&
-        trace.x <= WORLD_WIDTH &&
-        trace.y >= 0 &&
-        trace.y <= WORLD_HEIGHT,
-      )
-      .map(({ x, y, kind }) => ({ x, y, kind }))
-      .slice(-40);
-    const savedIdentity = value.identity && typeof value.identity === "object" ? value.identity : {};
-    const palette = characterPalettes.some((option) => option.id === savedIdentity.palette)
-      ? savedIdentity.palette
-      : defaultIdentity.palette;
-    const identity = {
-      name: typeof savedIdentity.name === "string" ? savedIdentity.name.trim().slice(0, 16) : "",
-      palette,
-      mood: ["long-way", "bird-friend", "river-listener"].includes(savedIdentity.mood)
-        ? savedIdentity.mood
-        : defaultIdentity.mood,
-    };
-    return {
-      x: Number.isFinite(value.x) ? Phaser.Math.Clamp(value.x, 40, WORLD_WIDTH - 40) : 690,
-      y: Number.isFinite(value.y) ? Phaser.Math.Clamp(value.y, 150, WORLD_HEIGHT - 40) : 670,
-      visited,
-      traces,
-      identity,
-    };
-  } catch (error) {
-    console.warn("Wanderlight memories could not be loaded.", error);
-    return { x: 690, y: 670, visited: [], traces: [], identity: { ...defaultIdentity } };
-  }
-}
-
-const progress = readProgress();
-for (const place of progress.visited) visitedPlaces.add(place);
-for (const trace of progress.traces) rememberedTraces.push(trace);
-
-function saveProgress(x, y) {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      version: 2,
-      x: Math.round(x),
-      y: Math.round(y),
-      visited: [...visitedPlaces],
-      traces: rememberedTraces.slice(-40),
-      identity: progress.identity,
-    }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ x: player.position.x, z: player.position.z, palette: progress.palette, traces: progress.traces, quality: progress.quality, waypoint: progress.waypoint, improvements: progress.improvements, economy: progress.economy }));
   } catch (error) {
     console.warn("Wanderlight memories could not be saved.", error);
+    toast("Your browser could not save this visit.");
   }
 }
 
-function nearestLandmark(x, y) {
-  let nearest = landmarks[0];
-  let distance = Number.POSITIVE_INFINITY;
-  for (const place of landmarks) {
-    const candidate = Math.hypot(place.x - x, place.y - y);
-    if (candidate < distance) {
-      nearest = place;
-      distance = candidate;
-    }
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb7d4be);
+scene.fog = new THREE.Fog(0xb7d4be, 38, 82);
+const camera = new THREE.OrthographicCamera(-12, 12, 8, -8, 0.1, 120);
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power" });
+} catch (error) {
+  $("#loading").textContent = "This village needs WebGL. Please enable graphics acceleration and reload.";
+  throw error;
+}
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.domElement.setAttribute("aria-hidden", "true");
+$("#world").append(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffefd0, 0x708c6a, 2.1));
+const sun = new THREE.DirectionalLight(0xffe6b2, 1.8);
+sun.position.set(-12, 25, 16);
+scene.add(sun);
+
+const staticParts = new Map();
+const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+const materials = new Map();
+function material(color) {
+  if (!materials.has(color)) materials.set(color, new THREE.MeshLambertMaterial({ color }));
+  return materials.get(color);
+}
+function part(geometry, color, x, y, z, sx = 1, sy = 1, sz = 1, rz = 0) {
+  const matrix = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)), new THREE.Vector3(sx, sy, sz));
+  const copy = geometry.clone().applyMatrix4(matrix);
+  if (!staticParts.has(color)) staticParts.set(color, []);
+  staticParts.get(color).push(copy);
+}
+function box(color, x, y, z, sx, sy, sz, rz = 0) { part(boxGeometry, color, x, y, z, sx, sy, sz, rz); }
+function ground(color, x, z, sx, sz, y = 0.02) { box(color, x, y, z, sx, 0.035, sz); }
+function strip(points, width, color, y) {
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x1, z1] = points[i], [x2, z2] = points[i + 1];
+    const dx = x2 - x1, dz = z2 - z1, length = Math.hypot(dx, dz);
+    const mesh = new THREE.Mesh(boxGeometry, material(color));
+    mesh.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+    mesh.scale.set(width, 0.04, length + width * 0.65);
+    mesh.rotation.y = Math.atan2(dx, dz);
+    mesh.updateMatrix();
+    const copy = boxGeometry.clone().applyMatrix4(mesh.matrix);
+    if (!staticParts.has(color)) staticParts.set(color, []);
+    staticParts.get(color).push(copy);
   }
-  return { place: nearest, distance };
+}
+function seeded(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+const random = seeded(132);
+function roadDistance(x, z) { return Math.min(...roads.map(({ points, width }) => distanceToLine(x, z, points) - width / 2)); }
+function tree(x, z, scale = 1, autumn = false, orchard = false) {
+  ground(0x63805b, x + .2, z + .25, 2.5 * scale, 1.8 * scale, .045);
+  box(0x73523b, x, 0.85 * scale, z, .48 * scale, 1.7 * scale, .48 * scale);
+  const colors = autumn ? [0xa1a65d, 0xc3b66b, 0x87975b] : [0x527d59, 0x6c9767, 0x426b50];
+  box(colors[2], x, 2.05 * scale, z, 2.1 * scale, 1.15 * scale, 1.8 * scale);
+  box(colors[0], x - .24 * scale, 2.65 * scale, z, 2.05 * scale, 1.05 * scale, 1.7 * scale);
+  box(colors[1], x - .35 * scale, 3.2 * scale, z - .12 * scale, 1.35 * scale, .5 * scale, 1.25 * scale);
+  box(colors[1], x + .65 * scale, 2.55 * scale, z + .1 * scale, .55 * scale, .45 * scale, 1.25 * scale);
+  if (orchard) for (const [dx, dy, dz] of [[-.7,2.35,.92],[.3,2.7,.9],[.9,2.35,.65],[-.65,3,.6]]) {
+    box(0xc87861, x + dx * scale, dy * scale, z + dz * scale, .23 * scale, .23 * scale, .15 * scale);
+  }
+}
+function house({ x, z, roof }) {
+  ground(0x76805c, x + .3, z + .35, 5.2, 4.3, .05);
+  box(0x8c8063, x, .25, z, 4.5, .5, 3.5);
+  box(0xe4c99b, x, 1.65, z, 4.2, 2.8, 3.2);
+  box(0x705543, x, .65, z + 1.64, .85, 1.3, .12);
+  box(0xc89160, x + .28, .65, z + 1.73, .07, .08, .08);
+  for (const offset of [-1.25, 1.25]) {
+    box(0x705a46, x + offset, 1.75, z + 1.64, .85, .95, .12);
+    box(0xf1ce7b, x + offset, 1.76, z + 1.72, .6, .7, .07);
+    box(0x8b684c, x + offset, 1.76, z + 1.77, .08, .74, .05);
+    box(0xb27457, x + offset, 1.15, z + 1.8, 1.05, .18, .35);
+    for (let j = -1; j <= 1; j++) box(j === 0 ? 0xf0c7a2 : 0xe7d59e, x + offset + j * .28, 1.3, z + 1.8, .13, .14, .14);
+  }
+  const angle = Math.atan2(1.35, 2.35), slope = Math.hypot(2.35, 1.35);
+  box(roof, x - 1.12, 3.55, z, slope, .24, 3.9, angle);
+  box(roof, x + 1.12, 3.55, z, slope, .24, 3.9, -angle);
+  box(0x6d493e, x, 4.21, z, .22, .2, 4);
+  box(0x9d735b, x + 1.1, 4.1, z - .8, .55, 1.2, .55);
+  box(0x755545, x + 1.1, 4.72, z - .8, .7, .18, .7);
+  box(0xc5ae86, x, .12, z + 2.1, 1.25, .16, .7);
+}
+function lantern(x, z) {
+  box(0x5c5140, x, .8, z, .14, 1.6, .14);
+  box(0x745a42, x, 1.65, z, .48, .55, .48);
+  box(0xf6d88c, x, 1.67, z + .25, .3, .35, .05);
+  box(0x574b3b, x, 1.98, z, .6, .14, .6);
 }
 
-function renderMap(context, x, y) {
-  const width = context.canvas.width;
-  const height = context.canvas.height;
-  const scaleX = width / WORLD_WIDTH;
-  const scaleY = height / WORLD_HEIGHT;
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = "#a6b782";
-  context.fillRect(0, 0, width, height);
-
-  context.fillStyle = "rgba(71, 95, 63, .22)";
-  context.fillRect(0, 0, width, 18);
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  context.beginPath();
-  riverPoints.forEach((point, index) => {
-    const px = point.x * scaleX;
-    const py = point.y * scaleY;
-    if (index === 0) context.moveTo(px, py);
-    else context.lineTo(px, py);
-  });
-  context.strokeStyle = "#72aaa0";
-  context.lineWidth = 10;
-  context.stroke();
-  context.strokeStyle = "#91c5b0";
-  context.lineWidth = 6;
-  context.stroke();
-
-  for (const path of paths) {
-    context.beginPath();
-    path.forEach((point, index) => {
-      const px = point.x * scaleX;
-      const py = point.y * scaleY;
-      if (index === 0) context.moveTo(px, py);
-      else context.lineTo(px, py);
-    });
-    context.strokeStyle = "#c6b88d";
-    context.lineWidth = 2.4;
-    context.stroke();
-  }
-
-  for (const place of landmarks) {
-    const known = visitedPlaces.has(place.name);
-    const px = place.x * scaleX;
-    const py = place.y * scaleY;
-    context.beginPath();
-    context.arc(px, py, known ? 3.2 : 2.4, 0, Math.PI * 2);
-    context.fillStyle = known ? "#d28a55" : "#7f8e6e";
-    context.fill();
-    if (known) {
-      context.strokeStyle = "rgba(249, 239, 211, .9)";
-      context.lineWidth = 1;
-      context.stroke();
-    }
-  }
-
-  const playerX = x * scaleX;
-  const playerY = y * scaleY;
-  context.beginPath();
-  context.arc(playerX, playerY, 4.5, 0, Math.PI * 2);
-  context.fillStyle = "#c4674c";
-  context.fill();
-  context.strokeStyle = "#fff4d8";
-  context.lineWidth = 1.5;
-  context.stroke();
+// Flat, layered banks and paths are world-space geometry, not a screen overlay.
+ground(0x92ad78, 0, 0, 50, 50, -.12);
+for (let i = 0; i < 420; i++) {
+  const x = random() * 48 - 24, z = random() * 48 - 24;
+  if (distanceToLine(x, z, river) < 3.7 || roadDistance(x, z) < .8 || places.slice(3).some((place) => Math.hypot(x - place.x, z - place.z) < 4.3)) continue;
+  ground(i % 3 ? 0x9db880 : 0x87a570, x, z, .35 + random() * .8, .16 + random() * .35, -.075);
+}
+strip(river, 6.5, 0x6c8c70, -.045);
+strip(river, 5.1, 0x87aa8b, -.015);
+strip(river, 4.2, 0x69aaa7, .005);
+strip(river, 3.1, 0x7dbfba, .025);
+for (let i = 0; i < 26; i++) {
+  const z = -23 + i * 1.8, x = 3.5 + Math.sin(z * .23) * .5 + (random() - .5) * 2;
+  ground(i % 3 ? 0xa9d2c2 : 0x8bc8bd, x, z, .4 + random() * .9, .06, .06);
+}
+for (const { points, width } of roads) {
+  strip(points, width + .4, 0xa39a71, .06);
+  strip(points, width + .15, 0xcbb88d, .085);
+  strip(points, width, 0xdccba2, .11);
+}
+for (let i = 0; i < 95; i++) {
+  const { points: path, width } = roads[i % roads.length], a = path[Math.floor(random() * (path.length - 1))], b = path[path.indexOf(a) + 1], t = random();
+  const x = a[0] + (b[0] - a[0]) * t + (random() - .5) * width * .7, z = a[1] + (b[1] - a[1]) * t + (random() - .5) * width * .7;
+  if (distanceToLine(x, z, river) > 3.5) ground(i % 2 ? 0xc9b58e : 0xe9d9b1, x, z, .12 + random() * .23, .1 + random() * .16, .14);
+}
+// Timber deck and low railings make the crossing read as a bridge.
+box(0x75543d, bridge.x, .18, bridge.z, bridge.length, .34, bridge.width);
+for (let x = -.1; x < 7; x += .5) box(x % 1 < .5 ? 0xc59665 : 0xb88759, x, .38, 1, .46, .1, 2.9);
+for (const z of [-.65, 2.65]) {
+  box(0x76513a, 3.4, .9, z, 7.7, .14, .14);
+  for (let x = -.2; x < 7.2; x += 1.2) box(0x76513a, x, .65, z, .16, .8, .16);
+}
+// A paved square, small covered market, three tilled beds and a quiet grove.
+ground(0x9a9d7c, areas.square.x, areas.square.z, areas.square.width, areas.square.depth, .16);
+ground(0xc9bea0, -18, 4, 6.9, 5.9, .19);
+for (let x = -21; x <= -15; x += 1) for (let z = 1.5; z <= 6.5; z += 1) {
+  ground((Math.round(x + z) % 3) ? 0xd8ceb0 : 0xcbbd9e, x, z, .92, .92, .215);
+}
+for (const x of [stall.x - 1.5, stall.x + 1.5]) for (const z of [stall.z - .75, stall.z + .75]) box(0x73513a, x, 1.25, z, .16, 2.5, .16);
+box(0x916345, stall.x, 1.05, stall.z, stall.width, .3, stall.depth);
+for (let i = 0; i < 7; i++) box(i % 2 ? 0xe7d6a5 : 0xc47a64, stall.x - 1.5 + i * .5, 2.55, stall.z, .5, .18, 2);
+for (let i = 0; i < 4; i++) box(i % 2 ? 0xe5cc92 : 0x9cb077, stall.x - 1.1 + i * .7, 1.29, stall.z, .45, .2, .5);
+box(0x795b43, marketCrate.x, .35, marketCrate.z, marketCrate.width, .7, marketCrate.depth);
+box(0xc9ab77, marketCrate.x, .75, marketCrate.z, .85, .12, .65);
+ground(0x819970, areas.garden.x, areas.garden.z, areas.garden.width, areas.garden.depth, .13);
+for (const x of [-6.5, -5, -3.5]) {
+  ground(0x805b40, x, 14, 1.25, 3.4, .19);
+  for (let z = 12.7; z <= 15.3; z += .5) ground(0x9e7750, x, z, 1.1, .08, .23);
+}
+ground(0x839b7d, areas.grove.x, areas.grove.z, areas.grove.width, areas.grove.depth, .13);
+ground(0xc6c7a8, 15, -13, 5.2, 5.2, .17);
+ground(0xe0ddc0, 15, -13, 4.6, 4.6, .20);
+for (const [x, z] of [[12.8,-14.8],[17.2,-14.8],[12.8,-11.2],[17.2,-11.2]]) {
+  box(0x969b84, x, .48, z, .55, .9, .55);
+  box(0xc8ccb0, x, .96, z, .65, .12, .65);
+}
+box(0x9b9e86, groveBasin.x, .32, groveBasin.z, groveBasin.width, .6, groveBasin.depth);
+box(0x87b8ac, groveBasin.x, .64, groveBasin.z, 1.35, .08, 1.35);
+for (const x of [14.2, 15.8]) {
+  box(0xeee2ba, x, .22, -10.7, .18, .4, .18);
+  box(0xf4d785, x, .45, -10.7, .11, .13, .11);
+}
+houses.forEach(house);
+// The well is a visual anchor at the meeting of the village paths.
+box(0x9b947b, -6.5, .36, 4.5, 1.55, .7, 1.4);
+box(0x6a9185, -6.5, .73, 4.5, 1.05, .08, .9);
+for (const x of [-7.15, -5.85]) box(0x705440, x, 1.28, 4.5, .14, 2.4, .14);
+box(0x986047, -6.5, 2.48, 4.5, 1.85, .2, 1.35);
+for (const [x, z] of [[-1, 3.5], [-10, 1], [8, 3.5], [12, -1], [-15, 4]]) lantern(x, z);
+trees.forEach(({ x, z, scale, autumn, orchard }) => tree(x, z, scale, autumn, orchard));
+function villager(x, z, coat, hair, skin, accent) {
+  ground(0x708962, x + .08, z + .08, 1.15, .8, .045);
+  box(0x4d483e, x - .2, .2, z, .26, .4, .33);
+  box(0x4d483e, x + .2, .2, z, .26, .4, .33);
+  box(coat, x, .82, z, .8, .85, .45);
+  box(coat, x - .5, .82, z, .22, .7, .35);
+  box(coat, x + .5, .82, z, .22, .7, .35);
+  box(accent, x, .69, z + .24, .48, .37, .06);
+  box(skin, x, 1.52, z, .68, .58, .52);
+  box(hair, x, 1.87, z, .77, .2, .62);
+  box(hair, x, 1.58, z - .25, .75, .4, .12);
+  box(0x493d36, x - .15, 1.55, z + .27, .06, .06, .04);
+  box(0x493d36, x + .15, 1.55, z + .27, .06, .06, .04);
+}
+villager(-8.5, 5.8, 0xab7164, 0x6a5246, 0xe7bd99, 0xf0d4aa);
+villager(-.8, 5.4, 0x71819a, 0x443c36, 0xc8926d, 0xd5c59d);
+villager(12.8, 3.8, 0x92975d, 0x685044, 0xe0b28a, 0xe7c991);
+villager(-19, 2.2, 0x866c81, 0x5c4940, 0xd5a57f, 0xe2c88f);
+for (let i = 0; i < 110; i++) {
+  const x = random() * 45 - 22.5, z = random() * 45 - 22.5;
+  if (distanceToLine(x, z, river) < 3.5 || roadDistance(x, z) < .8 || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 3.4) || places.slice(3).some((place) => Math.hypot(x - place.x, z - place.z) < 4.3)) continue;
+  const color = [0xede0aa, 0xe7a997, 0xd5d697][i % 3];
+  box(0x678e62, x, .15, z, .06, .3, .06);
+  box(color, x, .32, z, .18, .12, .18);
+}
+for (const [color, parts] of staticParts) {
+  const geometry = mergeGeometries(parts);
+  parts.forEach((piece) => piece.dispose());
+  scene.add(new THREE.Mesh(geometry, material(color)));
 }
 
-class ValleyScene extends Phaser.Scene {
-  constructor() {
-    super("valley");
-    this.facing = 0;
-    this.walkClock = 0;
-    this.saveClock = 0;
-    this.mapClock = 0;
-    this.toastClock = 0;
-    this.waterClock = 0;
-    this.environmentClock = 0;
-    this.lastMapPosition = { x: -1, y: -1 };
-    this.currentInteraction = null;
-    this.traceObjects = [];
-    this.audioContext = null;
-    this.audioGain = null;
-    this.audioEnabled = false;
-  }
-
-  create() {
-    const groundCanvas = drawGroundCanvas();
-    addCanvasTexture(this, "valley-ground", groundCanvas);
-    this.add.image(0, 0, "valley-ground").setOrigin(0).setDepth(-1000);
-    this.createLandmarks();
-    this.createTrees();
-    this.createKeepsakes();
-    this.createCharacter();
-    this.createAmbientLife();
-    this.createWaterGlints();
-    this.createAtmosphere();
-    this.createControls();
-    this.createMap();
-    this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
-    this.cameras.main.setZoom(window.innerWidth < 620 ? 0.82 : 1);
-    this.scale.on("resize", (size) => {
-      this.cameras.main.setZoom(size.width < 620 ? 0.82 : 1);
-    });
-    this.updateHud();
-    this.drawMap(true);
-    document.querySelector("#loading").classList.add("is-gone");
-    window.addEventListener("pagehide", this.saveOnExit, { once: true });
-  }
-
-  createLandmarks() {
-    const cottageCanvas = makeCottageCanvas(false);
-    const mossCottageCanvas = makeCottageCanvas(true);
-    addCanvasTexture(this, "cottage", cottageCanvas);
-    addCanvasTexture(this, "cottage-moss", mossCottageCanvas);
-
-    for (const building of buildings) {
-      this.add.image(building.x, building.y, building.key)
-        .setOrigin(0.5, 0.84)
-        .setDepth(building.y);
-      obstacles.push({ x: building.x, y: building.y - 7, radius: building.radius });
-    }
-
-    const sign = this.add.graphics().setDepth(600);
-    sign.fillStyle(0x5b4835, 1);
-    sign.fillRect(1081, 643, 4, 22);
-    sign.fillStyle(0xa17b4d, 1);
-    sign.fillRect(1068, 640, 30, 12);
-    sign.fillStyle(0xd1b27b, 1);
-    sign.fillRect(1071, 642, 24, 2);
-    sign.fillStyle(0x596844, 1);
-    sign.fillRect(1075, 647, 14, 2);
-
-    for (const place of landmarks) {
-      const isSmallMarker = place.name !== "Mossbell Village" && place.name !== "Willowmere Bridge";
-      const marker = this.add.graphics().setDepth(place.y + 2);
-      marker.fillStyle(0x344c3a, 0.18);
-      marker.fillEllipse(place.x, place.y + 7, 28, 8);
-      marker.fillStyle(0xd5c08b, 1);
-      marker.fillRect(place.x - 3, place.y - 14, 6, 13);
-      marker.fillStyle(isSmallMarker ? 0xe7d59e : 0xe7bc77, 1);
-      marker.fillRect(place.x - 7, place.y - 22, 14, 9);
-      marker.fillStyle(0x657a56, 1);
-      marker.fillRect(place.x - 4, place.y - 19, 8, 4);
-    }
-
-    for (const rock of [
-      { x: 1520, y: 1040, size: 20 },
-      { x: 1460, y: 1008, size: 14 },
-      { x: 1320, y: 1002, size: 15 },
-      { x: 1250, y: 318, size: 13 },
-    ]) {
-      const stone = this.add.graphics().setDepth(rock.y);
-      stone.fillStyle(0x556b51, 1);
-      stone.fillRect(rock.x - rock.size, rock.y - rock.size / 2, rock.size * 2, rock.size);
-      stone.fillStyle(0x91a17e, 1);
-      stone.fillRect(rock.x - rock.size / 2, rock.y - rock.size / 2, rock.size, 4);
-      obstacles.push({ x: rock.x, y: rock.y, radius: rock.size * 0.8 });
-    }
-  }
-
-  createTrees() {
-    addCanvasTexture(this, "tree-fern", makeTreeCanvas(0));
-    addCanvasTexture(this, "tree-willow", makeTreeCanvas(1));
-    addCanvasTexture(this, "tree-orchard", makeTreeCanvas(2));
-    const random = randomGenerator(92317);
-    const treeImages = [];
-    for (let y = 100; y < WORLD_HEIGHT - 80; y += 61) {
-      for (let x = 40; x < WORLD_WIDTH - 40; x += 67) {
-        const jitterX = x + (random() - 0.5) * 37;
-        const jitterY = y + (random() - 0.5) * 32;
-        const inOrchard = Math.hypot(jitterX - 1875, jitterY - 370) < 225;
-        const grove = inOrchard
-          ? 0.2
-          : jitterX < 690 && jitterY < 850
-          ? 0.48
-          : jitterX > 1320 && jitterY > 690
-            ? 0.39
-            : jitterX > 1250 && jitterY < 550
-              ? 0.31
-              : jitterY < 230
-                ? 0.38
-                : 0.12;
-        if (random() > grove) continue;
-        const inVillage = Math.hypot(jitterX - 820, jitterY - 675) < 155;
-        const inMeadow = Math.hypot(jitterX - 420, jitterY - 350) < 145 ||
-          Math.hypot(jitterX - 420, jitterY - 1050) < 120 ||
-          Math.hypot(jitterX - 1875, jitterY - 370) < 85 ||
-          Math.hypot(jitterX - 1840, jitterY - 1260) < 95 ||
-          Math.hypot(jitterX - 700, jitterY - 1410) < 80;
-        const nearPath = paths.some((path) => distanceFromPath(jitterX, jitterY, path) < 48);
-        if (inVillage || inMeadow || nearPath || distanceFromRiver(jitterX, jitterY) < 72) continue;
-        if (buildings.some((building) => Math.hypot(building.x - jitterX, building.y - jitterY) < 85)) continue;
-        const key = inOrchard
-          ? "tree-orchard"
-          : random() < 0.48
-            ? "tree-fern"
-            : "tree-willow";
-        const tree = this.add.image(jitterX, jitterY, key)
-          .setOrigin(0.5, 0.86)
-          .setDepth(jitterY);
-        tree.setScale(0.84 + random() * 0.32);
-        treeImages.push({ x: jitterX, y: jitterY, radius: 12 + tree.scaleX * 3 });
-      }
-    }
-    obstacles.push(...treeImages);
-  }
-
-  createKeepsakes() {
-    this.traceObjects = rememberedTraces.map((trace) => ({
-      trace,
-      object: this.drawKeepsake(trace, false),
-    }));
-  }
-
-  drawKeepsake(trace, animate = true) {
-    const { x, y, kind } = trace;
-    const bloom = this.add.graphics().setDepth(y + 1);
-    if (kind === "flower") {
-      bloom.fillStyle(0x4e704a, 1);
-      bloom.fillRect(x - 1, y - 3, 2, 9);
-      bloom.fillStyle(0x71915a, 1);
-      bloom.fillRect(x - 5, y + 1, 4, 2);
-      bloom.fillRect(x + 1, y + 3, 4, 2);
-      bloom.fillStyle(animate ? 0xf0c77e : 0xe9c680, 1);
-      bloom.fillRect(x - 4, y - 7, 3, 3);
-      bloom.fillRect(x + 2, y - 7, 3, 3);
-      bloom.fillRect(x - 1, y - 10, 3, 3);
-      bloom.fillRect(x - 1, y - 4, 3, 3);
-      bloom.fillStyle(0xf7e5aa, 1);
-      bloom.fillRect(x, y - 6, 2, 2);
-    } else if (kind === "light") {
-      bloom.fillStyle(0x554634, 1);
-      bloom.fillRect(x - 2, y - 7, 4, 13);
-      bloom.fillStyle(0x9d7850, 1);
-      bloom.fillRect(x - 5, y - 11, 10, 8);
-      bloom.fillStyle(0xf4d184, 1);
-      bloom.fillRect(x - 2, y - 9, 4, 4);
-      bloom.fillStyle(0x738a58, 1);
-      bloom.fillRect(x - 6, y + 5, 12, 2);
-    } else if (kind === "rest") {
-      bloom.fillStyle(0x6a5540, 1);
-      bloom.fillRect(x - 7, y + 2, 15, 3);
-      bloom.fillRect(x - 6, y - 3, 3, 8);
-      bloom.fillRect(x + 5, y - 3, 3, 8);
-      bloom.fillStyle(0xd7c59a, 1);
-      bloom.fillRect(x - 5, y - 2, 11, 4);
-      bloom.fillStyle(0xe4c783, 1);
-      bloom.fillRect(x - 4, y - 5, 6, 3);
-    } else if (kind === "home") {
-      bloom.fillStyle(0x8c6846, 1);
-      bloom.fillRect(x - 7, y - 6, 14, 11);
-      bloom.fillRect(x - 9, y - 8, 18, 3);
-      bloom.fillStyle(0xf2d89a, 1);
-      bloom.fillRect(x - 4, y - 3, 3, 4);
-      bloom.fillRect(x + 2, y - 3, 3, 4);
-      bloom.fillStyle(0x4e704a, 1);
-      bloom.fillRect(x - 2, y + 3, 4, 3);
-    } else {
-      bloom.fillStyle(0x607a68, 1);
-      bloom.fillRect(x - 7, y + 2, 5, 3);
-      bloom.fillRect(x + 2, y - 1, 5, 3);
-      bloom.fillStyle(0xd9d3b9, 1);
-      bloom.fillRect(x - 4, y - 4, 4, 3);
-      bloom.fillRect(x + 1, y - 7, 4, 3);
-      bloom.fillStyle(0xd8bd79, 1);
-      bloom.fillRect(x - 1, y - 1, 2, 2);
-    }
-    if (animate) {
-      this.tweens.add({
-        targets: bloom,
-        alpha: { from: 0.25, to: 1 },
-        duration: 540,
-        yoyo: true,
-        repeat: 1,
-        onComplete: () => bloom.setAlpha(1),
-      });
-    }
-    return bloom;
-  }
-
-  createCharacter() {
-    for (const palette of characterPalettes) {
-      addCharacterTexture(this, `wanderer-${palette.id}`, palette);
-    }
-    const palette = characterPalettes.find((option) => option.id === progress.identity.palette) || characterPalettes[0];
-    this.player = this.add.image(progress.x, progress.y, `wanderer-${palette.id}`, 0)
-      .setOrigin(0.5, 0.8)
-      .setDepth(progress.y + 12);
-    this.player.setScale(1.05);
-    this.syncIdentityControls();
-    this.keys = this.input.keyboard.addKeys({
-      up: "W",
-      left: "A",
-      down: "S",
-      right: "D",
-      arrowUp: "UP",
-      arrowLeft: "LEFT",
-      arrowDown: "DOWN",
-      arrowRight: "RIGHT",
-      stroll: "SHIFT",
-      interact: "E",
-    });
-    this.input.keyboard.on("keydown-E", () => this.interact());
-    this.input.keyboard.on("keydown-PLUS", () => this.adjustZoom(0.1));
-    this.input.keyboard.on("keydown-MINUS", () => this.adjustZoom(-0.1));
-    this.input.on("wheel", (_pointer, _objects, _dx, dy) => this.adjustZoom(dy < 0 ? 0.08 : -0.08));
-    this.createPinchZoom();
-  }
-
-  createAmbientLife() {
-    for (const kind of ["bird", "rabbit"]) {
-      const texture = this.textures.addCanvas(`wildlife-${kind}`, makeWildlifeCanvas(kind));
-      texture.remove("__BASE");
-      texture.add(0, 0, 0, 0, 24, 24);
-      texture.add(1, 0, 24, 0, 24, 24);
-    }
-
-    const villagers = [
-      { x: 810, y: 680, palette: characterPalettes[1], radiusX: 44, radiusY: 15 },
-      { x: 900, y: 700, palette: characterPalettes[2], radiusX: 28, radiusY: 12 },
-      { x: 770, y: 730, palette: characterPalettes[3], radiusX: 34, radiusY: 10 },
-    ];
-    for (const villager of villagers) {
-      addCharacterTexture(this, `villager-${villager.palette.id}`, villager.palette);
-    }
-
-    const life = [
-      { kind: "bird", x: 430, y: 380, radiusX: 52, radiusY: 27, speed: 0.00055 },
-      { kind: "bird", x: 510, y: 300, radiusX: 39, radiusY: 22, speed: 0.00042 },
-      { kind: "bird", x: 1870, y: 310, radiusX: 58, radiusY: 30, speed: 0.00048 },
-      { kind: "bird", x: 710, y: 1390, radiusX: 45, radiusY: 20, speed: 0.00052 },
-      { kind: "rabbit", x: 515, y: 1080, radiusX: 25, radiusY: 10, speed: 0.00024 },
-      { kind: "rabbit", x: 1940, y: 1265, radiusX: 32, radiusY: 12, speed: 0.0002 },
-      { kind: "rabbit", x: 1790, y: 390, radiusX: 26, radiusY: 9, speed: 0.00023 },
-      ...villagers.map((villager) => ({
-        ...villager,
-        kind: "villager",
-        speed: 0.00022,
-      })),
-    ];
-
-    this.ambientLife = life.map((creature, index) => {
-      const key = creature.kind === "villager"
-        ? `villager-${creature.palette.id}`
-        : `wildlife-${creature.kind}`;
-      const sprite = this.add.image(creature.x, creature.y, key, 0)
-        .setOrigin(0.5, creature.kind === "villager" ? 0.8 : 0.75)
-        .setDepth(creature.y + 20);
-      sprite.setScale(creature.kind === "villager" ? 0.86 : 0.8);
-      return {
-        ...creature,
-        sprite,
-        phase: index * 1.73,
-        previousX: creature.x,
-        previousY: creature.y,
-      };
-    });
-  }
-
-  updateAmbientLife(time) {
-    for (const creature of this.ambientLife) {
-      const angle = time * creature.speed + creature.phase;
-      const x = creature.x + Math.cos(angle) * creature.radiusX;
-      const hop = creature.kind === "rabbit" ? Math.abs(Math.sin(angle * 2.4)) * 4 : 0;
-      const y = creature.y + Math.sin(angle * 0.72) * creature.radiusY - hop;
-      creature.sprite.setPosition(x, y).setDepth(y + 20);
-      if (creature.kind === "villager") {
-        const dx = x - creature.previousX;
-        const dy = y - creature.previousY;
-        const facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : (dy < 0 ? 3 : 0);
-        const frame = Math.floor(time / 260 + creature.phase) % 3;
-        creature.sprite.setFrame(facing * 3 + frame);
-        creature.previousX = x;
-        creature.previousY = y;
-      } else {
-        creature.sprite.setFrame(Math.floor(time / (creature.kind === "bird" ? 360 : 560) + creature.phase) % 2);
-      }
-    }
-  }
-
-  createAtmosphere() {
-    this.atmosphere = this.add.graphics()
-      .setScrollFactor(0)
-      .setDepth(2000)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY);
-    this.weatherLayer = this.add.graphics().setScrollFactor(0).setDepth(2001);
-    this.weatherLabel = document.querySelector("#weather-readout");
-    this.weatherText = "";
-  }
-
-  updateAtmosphere(time) {
-    const phase = time / 180000 * Math.PI * 2 + Math.PI / 2;
-    const daylight = 0.5 + 0.5 * Math.sin(phase);
-    const night = 1 - daylight;
-    const dusk = 1 - Math.min(1, Math.abs(daylight - 0.5) * 2);
-    const red = Math.round(255 + (145 - 255) * night);
-    const green = Math.round(250 + (164 - 250) * night);
-    const blue = Math.round(224 + (198 - 224) * night);
-    const tint = (red << 16) | (green << 8) | blue;
-    const width = this.scale.gameSize.width;
-    const height = this.scale.gameSize.height;
-    this.atmosphere.clear();
-    this.atmosphere.fillStyle(tint, night * 0.16 + dusk * 0.025);
-    this.atmosphere.fillRect(0, 0, width, height);
-
-    const weatherIndex = Math.floor(time / 52000) % 4;
-    const weather = ["A LITTLE BREEZE", "SOFT MIST", "GENTLE RAIN", "A LITTLE BREEZE"][weatherIndex];
-    this.weatherLayer.clear();
-    if (weatherIndex === 2) {
-      this.weatherLayer.lineStyle(1, 0xd9e6d6, 0.19);
-      for (let index = 0; index < 24; index += 1) {
-        const x = (index * 97 + time * 0.035) % width;
-        const y = (index * 137 + time * 0.12) % height;
-        this.weatherLayer.lineBetween(x, y, x - 4, y + 9);
-      }
-    } else if (night > 0.62) {
-      this.weatherLayer.fillStyle(0xf0dda0, 0.65);
-      for (let index = 0; index < 14; index += 1) {
-        const x = (index * 113 + time * (0.008 + index % 3 * 0.002)) % width;
-        const y = (index * 79 + Math.sin(time / 480 + index) * 15 + height * 0.18) % height;
-        this.weatherLayer.fillRect(x, y, 2, 2);
-      }
-    } else if (weatherIndex === 1) {
-      this.weatherLayer.fillStyle(0xe4e7d2, 0.035);
-      this.weatherLayer.fillRect(0, height * 0.7, width, height * 0.3);
-    }
-
-    const label = `${weather} · ${night > 0.65 ? "EVENING LIGHT" : daylight < 0.32 ? "EARLY LIGHT" : "DAYLIGHT"}`;
-    if (label !== this.weatherText) {
-      this.weatherText = label;
-      this.weatherLabel.textContent = label;
-    }
-  }
-
-  createPinchZoom() {
-    const canvas = this.game.canvas;
-    const points = new Map();
-    let previousDistance = 0;
-    const measure = () => {
-      if (points.size < 2) return 0;
-      const [first, second] = [...points.values()];
-      return Math.hypot(first.x - second.x, first.y - second.y);
-    };
-    const onDown = (event) => {
-      if (event.pointerType !== "touch") return;
-      points.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      previousDistance = measure();
-    };
-    const onMove = (event) => {
-      if (!points.has(event.pointerId)) return;
-      points.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      const currentDistance = measure();
-      if (previousDistance > 0 && currentDistance > 0) {
-        this.adjustZoom((currentDistance - previousDistance) * 0.004);
-      }
-      previousDistance = currentDistance;
-    };
-    const onUp = (event) => {
-      points.delete(event.pointerId);
-      previousDistance = measure();
-    };
-    canvas.addEventListener("pointerdown", onDown);
-    canvas.addEventListener("pointermove", onMove);
-    canvas.addEventListener("pointerup", onUp);
-    canvas.addEventListener("pointercancel", onUp);
-  }
-
-  createWaterGlints() {
-    this.waterGlints = this.add.graphics().setDepth(8);
-  }
-
-  createControls() {
-    document.querySelectorAll("[data-move]").forEach((button) => {
-      const direction = button.dataset.move;
-      const setPressed = (pressed) => {
-        touchInput[direction] = pressed;
-        button.classList.toggle("is-pressed", pressed);
-      };
-      button.addEventListener("pointerdown", (event) => {
-        event.preventDefault();
-        button.setPointerCapture(event.pointerId);
-        setPressed(true);
-      });
-      button.addEventListener("pointerup", () => setPressed(false));
-      button.addEventListener("pointercancel", () => setPressed(false));
-      button.addEventListener("lostpointercapture", () => setPressed(false));
-    });
-
-    const wander = document.querySelector("#wander-button");
-    const setStroll = (pressed) => {
-      touchInput.stroll = pressed;
-      wander.classList.toggle("is-pressed", pressed);
-    };
-    wander.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      wander.setPointerCapture(event.pointerId);
-      setStroll(true);
-    });
-    wander.addEventListener("pointerup", () => setStroll(false));
-    wander.addEventListener("pointercancel", () => setStroll(false));
-    wander.addEventListener("lostpointercapture", () => setStroll(false));
-    document.querySelector("#interact-button").addEventListener("click", () => this.interact());
-    document.querySelector("#customize-toggle").addEventListener("click", () => {
-      const panel = document.querySelector("#customize-panel");
-      panel.hidden = !panel.hidden;
-      document.querySelector("#customize-toggle").setAttribute("aria-expanded", String(!panel.hidden));
-      if (!panel.hidden) document.querySelector("#identity-name").focus();
-    });
-    document.querySelectorAll("[data-palette]").forEach((button) => {
-      button.addEventListener("click", () => {
-        document.querySelector("#identity-palette").value = button.dataset.palette;
-        this.updateIdentity(true);
-      });
-    });
-    document.querySelector("#identity-name").addEventListener("input", () => this.updateIdentity());
-    document.querySelector("#identity-mood").addEventListener("change", () => this.updateIdentity(true));
-    document.querySelector("#undo-trace").addEventListener("click", () => this.undoLastTrace());
-    document.querySelector("#sound-toggle").addEventListener("click", () => this.toggleAmbientSound());
-    document.querySelector("#map-toggle").addEventListener("click", () => {
-      const card = document.querySelector(".map-card");
-      const collapsed = card.classList.toggle("is-collapsed");
-      document.querySelector("#map-content").hidden = collapsed;
-      document.querySelector("#map-toggle").textContent = collapsed ? "+" : "−";
-      document.querySelector("#map-toggle").setAttribute("aria-expanded", String(!collapsed));
-    });
-  }
-
-  syncIdentityControls() {
-    document.querySelector("#identity-name").value = progress.identity.name;
-    document.querySelector("#identity-palette").value = progress.identity.palette;
-    document.querySelector("#identity-mood").value = progress.identity.mood;
-    this.updateIdentityLabel();
-  }
-
-  updateIdentityLabel() {
-    const palette = characterPalettes.find((option) => option.id === progress.identity.palette) || characterPalettes[0];
-    document.querySelector("#wanderer-label").textContent = progress.identity.name || "Your wanderer";
-    document.querySelector("#identity-note").textContent = {
-      "long-way": "Let the long way be its own reward.",
-      "bird-friend": "There is always time to listen for wings.",
-      "river-listener": "The water has its own unhurried stories.",
-    }[progress.identity.mood];
-    document.querySelectorAll("[data-palette]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.palette === palette.id));
-    });
-    const undoButton = document.querySelector("#undo-trace");
-    if (undoButton) undoButton.disabled = rememberedTraces.length === 0;
-  }
-
-  updateIdentity(showToast = false) {
-    const name = document.querySelector("#identity-name").value.trim().slice(0, 16);
-    const palette = document.querySelector("#identity-palette").value;
-    const mood = document.querySelector("#identity-mood").value;
-    const selectedPalette = characterPalettes.some((option) => option.id === palette) ? palette : defaultIdentity.palette;
-    progress.identity = {
-      name,
-      palette: selectedPalette,
-      mood: ["long-way", "bird-friend", "river-listener"].includes(mood) ? mood : defaultIdentity.mood,
-    };
-    if (this.player && this.player.texture.key !== `wanderer-${selectedPalette}`) {
-      this.player.setTexture(`wanderer-${selectedPalette}`, this.facing * 3);
-    }
-    this.updateIdentityLabel();
-    if (this.player) saveProgress(this.player.x, this.player.y);
-    if (showToast) this.showToast("A little more of you, wherever the path goes.");
-  }
-
-  undoLastTrace() {
-    const trace = rememberedTraces.pop();
-    const visual = this.traceObjects.pop();
-    if (!trace || !visual) return;
-    visual.object.destroy();
-    saveProgress(this.player.x, this.player.y);
-    this.updateIdentityLabel();
-    this.showToast("Your last little trace has been lifted away.");
-  }
-
-  async toggleAmbientSound() {
-    const button = document.querySelector("#sound-toggle");
-    const AudioContextType = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextType) {
-      this.showToast("Ambient sound is not available in this browser.");
-      return;
-    }
-
-    try {
-      if (!this.audioContext) {
-        this.audioContext = new AudioContextType();
-        const buffer = this.audioContext.createBuffer(1, this.audioContext.sampleRate * 2, this.audioContext.sampleRate);
-        const samples = buffer.getChannelData(0);
-        const random = randomGenerator(93472);
-        for (let index = 0; index < samples.length; index += 1) {
-          samples[index] = (random() * 2 - 1) * 0.36;
-        }
-        const source = this.audioContext.createBufferSource();
-        const lowPass = this.audioContext.createBiquadFilter();
-        const highPass = this.audioContext.createBiquadFilter();
-        this.audioGain = this.audioContext.createGain();
-        source.buffer = buffer;
-        source.loop = true;
-        lowPass.type = "lowpass";
-        lowPass.frequency.value = 620;
-        highPass.type = "highpass";
-        highPass.frequency.value = 130;
-        this.audioGain.gain.value = 0;
-        source.connect(lowPass).connect(highPass).connect(this.audioGain).connect(this.audioContext.destination);
-        source.start();
-      }
-
-      await this.audioContext.resume();
-      this.audioEnabled = !this.audioEnabled;
-      this.audioGain.gain.setTargetAtTime(this.audioEnabled ? 0.035 : 0, this.audioContext.currentTime, 0.45);
-      button.textContent = this.audioEnabled ? "SOUND ON" : "SOUND OFF";
-      button.setAttribute("aria-pressed", String(this.audioEnabled));
-    } catch (error) {
-      console.warn("Wanderlight ambient sound could not be started.", error);
-      this.showToast("Ambient sound could not start on this device.");
-      button.textContent = "SOUND OFF";
-      button.setAttribute("aria-pressed", "false");
-      this.audioEnabled = false;
-    }
-  }
-
-  createMap() {
-    this.mapCanvas = document.querySelector("#minimap");
-    this.mapContext = this.mapCanvas.getContext("2d");
-    this.drawMap(true);
-  }
-
-  drawMap(force = false) {
-    if (!this.player || !this.mapContext) return;
-    const moved = Math.abs(this.player.x - this.lastMapPosition.x) + Math.abs(this.player.y - this.lastMapPosition.y);
-    if (!force && moved < 4) return;
-    renderMap(this.mapContext, this.player.x, this.player.y);
-    this.lastMapPosition = { x: this.player.x, y: this.player.y };
-  }
-
-  adjustZoom(amount) {
-    this.cameras.main.setZoom(Phaser.Math.Clamp(this.cameras.main.zoom + amount, 0.72, 1.4));
-  }
-
-  canMoveTo(x, y) {
-    const body = { x, y };
-    if (x < 28 || x > WORLD_WIDTH - 28 || y < 130 || y > WORLD_HEIGHT - 28) return false;
-    const bridgeSafe = y > 592 && y < 652 && x > 960 && x < 1200;
-    if (!bridgeSafe && distanceFromRiver(x, y) < RIVER_WIDTH + 8) return false;
-    for (const obstacle of obstacles) {
-      const minDistance = obstacle.radius + 8;
-      if (Math.abs(obstacle.x - x) > minDistance || Math.abs(obstacle.y - y) > minDistance) continue;
-      if (distanceBetween(body, obstacle) < minDistance) return false;
-    }
-    return true;
-  }
-
-  updateHud() {
-    const { place, distance } = nearestLandmark(this.player.x, this.player.y);
-    document.querySelector("#nearest-name").textContent = place.name;
-    document.querySelector("#nearest-note").textContent = distance < 110 ? place.note : "The valley is yours to wander";
-    const nearbyLabel = distance < 125
-      ? place.name
-      : this.player.x > 1650
-        ? "THE EASTERN FIELDS"
-        : this.player.x > 1190
-          ? "THE PINEWOOD"
-        : this.player.y > 820
-          ? "SOUTH MEADOW"
-          : "THE RIVER VALLEY";
-    document.querySelector("#place-readout").textContent = nearbyLabel.toUpperCase();
-
-    let current = null;
-    let currentDistance = Number.POSITIVE_INFINITY;
-    for (const site of interactions) {
-      const candidate = Math.hypot(site.x - this.player.x, site.y - this.player.y);
-      if (candidate < currentDistance) {
-        current = site;
-        currentDistance = candidate;
-      }
-    }
-    this.currentInteraction = currentDistance < 68 ? current : null;
-    const hint = document.querySelector("#interaction-hint");
-    if (this.currentInteraction) {
-      hint.innerHTML = `${this.currentInteraction.title} <kbd>E</kbd>`;
-      hint.classList.add("visible");
-    } else {
-      hint.classList.remove("visible");
-    }
-  }
-
-  interact() {
-    if (!this.currentInteraction) return;
-    const { x, y, kind, message } = this.currentInteraction;
-    const nearbyTraces = rememberedTraces.filter((trace) => Math.hypot(trace.x - x, trace.y - y) < 28).length;
-    const trace = {
-      x: Math.round(x + 20 + (nearbyTraces % 3 - 1) * 12),
-      y: Math.round(y + 7 + Math.floor(nearbyTraces / 3) * 8),
-      kind,
-    };
-    rememberedTraces.push(trace);
-    if (rememberedTraces.length > 40) {
-      rememberedTraces.shift();
-      const oldest = this.traceObjects.shift();
-      oldest?.object.destroy();
-    }
-    const object = this.drawKeepsake(trace);
-    this.traceObjects.push({ trace, object });
-    saveProgress(this.player.x, this.player.y);
-    this.updateIdentityLabel();
-    this.showToast(message);
-    document.querySelector("#interaction-hint").classList.remove("visible");
-    this.currentInteraction = null;
-  }
-
-  showToast(message) {
-    const toast = document.querySelector("#toast");
-    toast.textContent = message;
-    toast.classList.add("visible");
-    this.toastClock = 2.8;
-  }
-
-  updateWaterGlints(time) {
-    this.waterGlints.clear();
-    const shimmer = 0.28 + Math.sin(time / 420) * 0.08;
-    this.waterGlints.fillStyle(0xd3e2be, shimmer);
-    for (let index = 0; index < 22; index += 1) {
-      const pointIndex = (index * 7) % (riverPoints.length - 1);
-      const start = riverPoints[pointIndex];
-      const end = riverPoints[pointIndex + 1];
-      const t = (time / 6800 + index * 0.117) % 1;
-      const x = Phaser.Math.Linear(start.x, end.x, t) + Math.sin(time / 310 + index) * 8;
-      const y = Phaser.Math.Linear(start.y, end.y, t);
-      this.waterGlints.fillRect(x, y, 12 + (index % 3) * 4, 2);
-    }
-  }
-
-  update(_time, delta) {
-    if (!this.player || !this.keys) return;
-    const left = this.keys.left.isDown || this.keys.arrowLeft.isDown || touchInput.left;
-    const right = this.keys.right.isDown || this.keys.arrowRight.isDown || touchInput.right;
-    const up = this.keys.up.isDown || this.keys.arrowUp.isDown || touchInput.up;
-    const down = this.keys.down.isDown || this.keys.arrowDown.isDown || touchInput.down;
-    let moveX = Number(right) - Number(left);
-    let moveY = Number(down) - Number(up);
-    const moving = moveX !== 0 || moveY !== 0;
-    if (moving) {
-      const length = Math.hypot(moveX, moveY);
-      moveX /= length;
-      moveY /= length;
-      if (Math.abs(moveX) > Math.abs(moveY)) this.facing = moveX < 0 ? 1 : 2;
-      else this.facing = moveY < 0 ? 3 : 0;
-    }
-
-    const strolling = this.keys.stroll.isDown || touchInput.stroll;
-    const speed = strolling ? 178 : 130;
-    const step = speed * Math.min(delta, 40) / 1000;
-    const nextX = this.player.x + moveX * step;
-    const nextY = this.player.y + moveY * step;
-    if (this.canMoveTo(nextX, this.player.y)) this.player.x = nextX;
-    if (this.canMoveTo(this.player.x, nextY)) this.player.y = nextY;
-    this.player.setDepth(this.player.y + 12);
-
-    if (moving) {
-      this.walkClock += delta;
-      const frame = Math.floor(this.walkClock / (strolling ? 112 : 148)) % 3;
-      this.player.setFrame(this.facing * 3 + frame);
-    } else {
-      this.walkClock = 0;
-      this.player.setFrame(this.facing * 3);
-    }
-
-    for (const place of landmarks) {
-      if (!visitedPlaces.has(place.name) && Math.hypot(place.x - this.player.x, place.y - this.player.y) < 88) {
-        visitedPlaces.add(place.name);
-        saveProgress(this.player.x, this.player.y);
-      }
-    }
-
-    this.mapClock += delta;
-    if (this.mapClock > 120) {
-      this.mapClock = 0;
-      this.drawMap();
-      this.updateHud();
-    }
-    this.waterClock += delta;
-    if (this.waterClock > 80) {
-      this.waterClock = 0;
-      this.updateWaterGlints(_time);
-    }
-    this.updateAmbientLife(_time);
-    this.environmentClock += delta;
-    if (this.environmentClock > 100) {
-      this.environmentClock = 0;
-      this.updateAtmosphere(_time);
-    }
-    this.saveClock += delta;
-    if (this.saveClock > 2500) {
-      this.saveClock = 0;
-      saveProgress(this.player.x, this.player.y);
-    }
-    if (this.toastClock > 0) {
-      this.toastClock -= delta / 1000;
-      if (this.toastClock <= 0) document.querySelector("#toast").classList.remove("visible");
-    }
-  }
-
-  saveOnExit = () => {
-    if (this.player) saveProgress(this.player.x, this.player.y);
-  };
+function dynamicBox(parent, color, x, y, z, sx, sy, sz) {
+  const mesh = new THREE.Mesh(boxGeometry, material(color));
+  mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); parent.add(mesh); return mesh;
 }
-
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: "world",
-  backgroundColor: "#829d67",
-  pixelArt: true,
-  roundPixels: true,
-  antialias: false,
-  scale: {
-    mode: Phaser.Scale.RESIZE,
-    width: window.innerWidth,
-    height: window.innerHeight,
-  },
-  render: {
-    pixelArt: true,
-    antialias: false,
-    roundPixels: true,
-    powerPreference: "high-performance",
-  },
-  scene: ValleyScene,
+function makeImprovement(index) {
+  const group = new THREE.Group(), parts = new Map();
+  function add(color, x, y, z, sx, sy, sz) {
+    const matrix = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
+    if (!parts.has(color)) parts.set(color, []);
+    parts.get(color).push(boxGeometry.clone().applyMatrix4(matrix));
+  }
+  if (index === 0) {
+    add(0x88664a, -5.5, .18, 7.4, 2.8, .36, 1.25);
+    add(0x644d3e, -5.5, .39, 7.4, 2.5, .09, 1);
+    for (let i = 0; i < 7; i++) {
+      const x = -6.5 + (i % 4) * .65, z = 7.1 + Math.floor(i / 4) * .55;
+      add(0x678e62, x, .61, z, .09, .4, .09);
+      add(i % 2 ? 0xf3b5a2 : 0xf0dc9f, x, .85, z, .27, .18, .27);
+    }
+  } else if (index === 1) {
+    for (let i = 0; i < 8; i++) {
+      const x = .35 + i * .85;
+      add(i % 2 ? 0xe8c98c : 0xc98270, x, .78, -.55, .46, .42, .08);
+    }
+  } else {
+    add(0x74543d, 13.7, .4, 7.6, 2.5, .18, .75);
+    add(0x936a49, 13.7, .95, 7.3, 2.5, .65, .15);
+    add(0x5d493a, 12.75, .2, 7.6, .18, .4, .55);
+    add(0x5d493a, 14.65, .2, 7.6, .18, .4, .55);
+  }
+  for (const [color, geometries] of parts) {
+    const geometry = mergeGeometries(geometries);
+    geometries.forEach((piece) => piece.dispose());
+    group.add(new THREE.Mesh(geometry, material(color)));
+  }
+  group.visible = progress.improvements[index];
+  scene.add(group);
+  return group;
+}
+const improvements = sites.map((_, index) => makeImprovement(index));
+const crops = [-6.5, -5, -3.5].map((x) => {
+  const growing = new THREE.Group(), ready = new THREE.Group();
+  for (const z of [13, 14, 15]) {
+    dynamicBox(growing, 0x5c9557, x, .39, z, .15, .35, .15);
+    dynamicBox(growing, 0x8dbb69, x, .56, z, .55, .13, .22);
+    dynamicBox(ready, 0xe9d5a3, x, .37, z, .48, .3, .48);
+    dynamicBox(ready, 0x679853, x, .59, z, .52, .2, .22);
+  }
+  scene.add(growing, ready);
+  return { growing, ready };
 });
+const player = new THREE.Group();
+const start = recoverPosition(progress.x, progress.z);
+player.position.set(start.x, 0, start.z);
+scene.add(player);
+const leftFoot = dynamicBox(player, 0x473f38, -.2, .22, 0, .28, .44, .35);
+const rightFoot = dynamicBox(player, 0x473f38, .2, .22, 0, .28, .44, .35);
+dynamicBox(player, palettes[progress.palette], 0, .85, 0, .86, .95, .48);
+dynamicBox(player, 0xe2bc7b, 0, .79, .255, .18, .55, .05);
+dynamicBox(player, 0xe4b98e, 0, 1.58, 0, .72, .66, .55);
+dynamicBox(player, 0x493d36, 0, 1.95, 0, .82, .26, .65);
+dynamicBox(player, 0x493d36, 0, 1.72, -.28, .8, .4, .16);
+dynamicBox(player, 0x493d36, -.17, 1.6, .29, .07, .07, .05);
+dynamicBox(player, 0x493d36, .17, 1.6, .29, .07, .07, .05);
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(.65, 8), new THREE.MeshBasicMaterial({ color: 0x425d49, transparent: true, opacity: .3, depthWrite: false }));
+shadow.rotation.x = -Math.PI / 2; shadow.position.y = .16; player.add(shadow);
+function addTrace(index, occurrence) {
+  const site = sites[index], group = new THREE.Group();
+  group.position.set(site.x + 1 + (occurrence % 3) * .25, .15, site.z + .7 + Math.floor(occurrence / 3) * .2);
+  dynamicBox(group, site.kind === "light" ? 0x785943 : 0x678e62, 0, .18, 0, .1, .36, .1);
+  dynamicBox(group, site.kind === "light" ? 0xf2d68c : 0xf3b5a2, 0, .42, 0, .25, .18, .25);
+  scene.add(group);
+}
+progress.traces.forEach((index, i) => addTrace(index, progress.traces.slice(0, i).filter((value) => value === index).length));
 
-window.addEventListener("beforeunload", () => game.destroy(true));
+const keys = new Set(), touch = new Set();
+let zoom = 1, last = 0, saveTimer = 0, hudTimer = 0, near = null, toastTimer, walkTime = 0, frameRequest = null;
+let selectedSite = progress.waypoint ?? 0, panelKind = "bag", panelOrigin = null, cropTimer;
+let cropStates = [];
+const cameraTarget = new THREE.Vector3(player.position.x, 0, player.position.z);
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function wake() {
+  if (frameRequest === null && !document.hidden) frameRequest = requestAnimationFrame(frame);
+}
+function resize() {
+  const width = innerWidth, height = innerHeight;
+  const divisor = progress.quality === "low" ? 4 : 2.5;
+  renderer.setSize(Math.max(1, Math.round(width / divisor)), Math.max(1, Math.round(height / divisor)), false);
+  const span = (width < 700 ? 18 : 20) / zoom, aspect = width / height;
+  camera.left = -span * aspect / 2; camera.right = span * aspect / 2;
+  camera.top = span / 2; camera.bottom = -span / 2; camera.updateProjectionMatrix();
+  wake();
+}
+function toast(message, duration = 2800) {
+  const el = $("#toast"); el.textContent = message; el.classList.add("visible");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("visible"), duration);
+}
+function interact() {
+  updateHud();
+  if (near === null) { toast("Visit a marked place to interact."); return; }
+  if (near >= sites.length) { interactPlace(near, $("#interact-button")); return; }
+  const count = progress.traces.filter((item) => item === near).length;
+  if (progress.traces.length >= 30) { toast("This little village has room for 30 memories."); return; }
+  progress.traces.push(near); addTrace(near, count); save(); updateHud(); toast("A little memory now rests here."); wake();
+}
+function atSite(index) {
+  return index !== null && index < sites.length && atPlace(index);
+}
+function atPlace(index) {
+  return Number.isInteger(index) && places[index] && Math.hypot(player.position.x - places[index].x, player.position.z - places[index].z) < 2.8;
+}
+function shapeSite(index) {
+  if (!atSite(index)) { toast("Visit this spot to make a change."); updateHud(); return; }
+  progress.improvements[index] = !progress.improvements[index];
+  improvements[index].visible = progress.improvements[index];
+  save(); updateHud(); wake();
+  toast(progress.improvements[index] ? `${sites[index].improvement} is in place.` : `${sites[index].improvement} has been put away.`);
+}
+function talkTo(index) {
+  if (!atSite(index)) { toast("Visit this spot to talk with its neighbor."); updateHud(); return; }
+  toast(sites[index].dialogue, 6000);
+}
+function setPanel(kind, origin = null) {
+  const panel = $("#village-panel");
+  if (kind === null) {
+    panel.hidden = true;
+    $("#bag-toggle").setAttribute("aria-expanded", "false");
+    const target = panelOrigin;
+    (target?.isConnected && target.getClientRects().length ? target : $("#bag-toggle")).focus();
+    return;
+  }
+  if (!$("#map-content").hidden) setMapOpen(false, false);
+  panelKind = kind;
+  panelOrigin = origin || $("#bag-toggle");
+  panel.hidden = false;
+  $("#bag-toggle").setAttribute("aria-expanded", "true");
+  $("#panel-message").textContent = "";
+  updatePanel();
+  $("#panel-close").focus();
+}
+function interactPlace(index, origin) {
+  if (!atPlace(index)) { toast("Visit this place to interact."); updateHud(); return; }
+  const kind = places[index].kind;
+  if (kind === "grove") {
+    toast("The grove is yours to sit with for a while, in whatever way feels right.", 6000);
+    return;
+  }
+  if (!$("#map-content").hidden) setMapOpen(false, false);
+  setPanel(kind, origin);
+}
+function updatePanel() {
+  const { inventory, plots } = progress.economy;
+  for (const item of ["seeds", "turnips", "coins"]) $(`#inventory-${item}`).textContent = inventory[item];
+  $("#panel-title").textContent = panelKind === "farm" ? "The garden" : panelKind === "market" ? "Market square" : "Your bag";
+  $("#bag-info").hidden = panelKind !== "bag";
+  $("#farm-section").hidden = panelKind !== "farm";
+  $("#market-section").hidden = panelKind !== "market";
+  const index = panelKind === "farm" ? 4 : panelKind === "market" ? 3 : null;
+  const local = index !== null && atPlace(index);
+  $("#panel-local-help").textContent = index === null ? "" : local ? "You're close enough to use this place." : "Return to this place to use these actions.";
+  $("#plot-list").querySelectorAll("button").forEach((button, i) => {
+    const state = plotState(plots[i]);
+    button.textContent = `Plot ${i + 1} · ${state === "empty" ? "Empty — plant 1 seed" : state === "growing" ? "Growing — not ready yet" : "Ready — harvest 1 turnip"}`;
+    button.disabled = !local;
+  });
+  $("#trade-list").querySelectorAll("button").forEach((button) => { button.disabled = !local; });
+}
+function performEconomy(action, index) {
+  const placeIndex = action === "trade" ? 3 : 4;
+  if (!atPlace(placeIndex)) {
+    $("#panel-message").textContent = "Return to this place to use these actions.";
+    updatePanel();
+    return;
+  }
+  const result = action === "trade" ? trade(progress.economy, index)
+    : action === "plant" ? plant(progress.economy, index) : harvest(progress.economy, index);
+  $("#panel-message").textContent = result.message;
+  if (result.ok) { save(); refreshCrops(); updateHud(); }
+  updatePanel();
+}
+progress.economy.plots.forEach((_, index) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.addEventListener("click", () => performEconomy(plotState(progress.economy.plots[index]) === "empty" ? "plant" : "harvest", index));
+  $("#plot-list").append(button);
+});
+Object.entries(TRADES).forEach(([name, offer]) => {
+  const button = document.createElement("button");
+  button.type = "button"; button.textContent = offer.label;
+  button.addEventListener("click", () => performEconomy("trade", name));
+  $("#trade-list").append(button);
+});
+function refreshCrops() {
+  clearTimeout(cropTimer);
+  const now = Date.now(), states = progress.economy.plots.map((time) => plotState(time, now));
+  const changed = states.some((state, index) => state !== cropStates[index]);
+  crops.forEach(({ growing, ready }, index) => {
+    growing.visible = states[index] === "growing";
+    ready.visible = states[index] === "ready";
+  });
+  cropStates = states;
+  if (changed) { updatePanel(); updateMap(); wake(); }
+  if (!document.hidden) {
+    const next = progress.economy.plots.filter((time, index) => states[index] === "growing").map((time) => time + GROW_MS - now);
+    if (next.length) cropTimer = setTimeout(refreshCrops, Math.max(1, Math.min(...next) + 1));
+  }
+}
+function drawMap() {
+  const ctx = $("#minimap").getContext("2d"), w = ctx.canvas.width, h = ctx.canvas.height;
+  const pos = (x, z) => [(x + 24) / 48 * w, (z + 24) / 48 * h];
+  ctx.fillStyle = "#a9bd8f"; ctx.fillRect(0, 0, w, h);
+  function line(points, color, width) {
+    ctx.beginPath(); points.forEach(([x, z], i) => { const [px, py] = pos(x, z); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke();
+  }
+  const unit = (w / 48 + h / 48) / 2;
+  line(river, "#7f9e7d", 6.5 * unit);
+  line(river, "#70b0aa", 4.2 * unit);
+  for (const [area, color] of [[areas.square, "#cbbd9e"], [areas.garden, "#9d7654"], [areas.grove, "#dedcbd"]]) {
+    const [x, y] = pos(area.x, area.z), width = area.width / 48 * w, height = area.depth / 48 * h;
+    ctx.fillStyle = color; ctx.fillRect(x - width / 2, y - height / 2, width, height);
+  }
+  roads.forEach(({ points, width }) => line(points, "#d5c59d", width * unit));
+  ctx.fillStyle = "#986d54"; houses.forEach(({ x, z }) => {
+    const [px, py] = pos(x, z), width = 4.5 / 48 * w, height = 3.5 / 48 * h;
+    ctx.fillRect(px - width / 2, py - height / 2, width, height);
+  });
+  for (const [object, color] of [[stall, "#a67153"], [marketCrate, "#795b43"], [groveBasin, "#8da696"]]) {
+    const [x, y] = pos(object.x, object.z), width = object.width / 48 * w, height = object.depth / 48 * h;
+    ctx.fillStyle = color; ctx.fillRect(x - width / 2, y - height / 2, width, height);
+  }
+  ctx.fillStyle = "#678e59";
+  trees.filter((tree) => tree.orchard).forEach(({ x, z }) => {
+    const [px, py] = pos(x, z); ctx.beginPath(); ctx.arc(px, py, 1.1 * unit, 0, Math.PI * 2); ctx.fill();
+  });
+  line([[bridge.x - bridge.length / 2, bridge.z], [bridge.x + bridge.length / 2, bridge.z]], "#9a704e", bridge.width * unit);
+  if (progress.waypoint !== null) {
+    const [x, y] = pos(places[progress.waypoint].x, places[progress.waypoint].z);
+    ctx.strokeStyle = "#f3d16f"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, y, 18, 0, Math.PI * 2); ctx.stroke();
+  }
+  const [x, y] = pos(player.position.x, player.position.z); ctx.fillStyle = "#bd5f49"; ctx.strokeStyle = "#fff8de"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  $("#map-player").style.left = `${(player.position.x + 24) / 48 * 100}%`;
+  $("#map-player").style.top = `${(player.position.z + 24) / 48 * 100}%`;
+}
+function formatDistance(status) {
+  return status.distance < 2.8 ? "You're here" : `${Math.round(status.distance)} units ${status.direction} · straight line`;
+}
+function updateMap() {
+  const site = places[selectedSite];
+  const status = locationStatus(player.position.x, player.position.z, selectedSite, progress.traces);
+  $("#location-name").textContent = site.name;
+  $("#location-note").textContent = site.note;
+  $("#location-distance").textContent = formatDistance(status);
+  const quietSite = selectedSite < sites.length, local = atPlace(selectedSite);
+  $("#map-shape").hidden = !quietSite;
+  $("#map-talk").hidden = !quietSite;
+  $("#map-place").hidden = quietSite;
+  if (quietSite) {
+    $("#location-traces").textContent = status.traces === 0 ? `No ${site.kind === "flower" ? "flowers" : "lights"} left here yet` : `${status.traces} ${site.kind}${status.traces === 1 ? "" : "s"} left here`;
+    $("#location-resident").textContent = `Neighbor here: ${site.resident}`;
+    $("#location-improvement").textContent = `${site.improvement}: ${progress.improvements[selectedSite] ? "in place" : "not in place"}`;
+    $("#map-shape").textContent = progress.improvements[selectedSite] ? site.remove : site.make;
+    $("#map-talk").textContent = `Talk to ${site.resident}`;
+    $("#map-shape").disabled = !local;
+    $("#map-talk").disabled = !local;
+    $("#map-local-help").textContent = local ? "You're close enough to chat or make a reversible change." : "Visit this spot to make changes or talk to its neighbor.";
+  } else {
+    const states = progress.economy.plots.map((time) => plotState(time));
+    $("#location-traces").textContent = site.kind === "farm" ? `${states.filter((state) => state === "ready").length} ready · ${states.filter((state) => state === "growing").length} growing · ${states.filter((state) => state === "empty").length} empty`
+      : site.kind === "market" ? `Your bag: ${progress.economy.inventory.coins} coins · ${progress.economy.inventory.turnips} turnips` : "A peaceful place for quiet reflection";
+    $("#location-resident").textContent = site.kind === "market" ? "Buy, sell or barter at the stall" : site.kind === "farm" ? "Turnips grow in 30 seconds" : "No particular faith or practice is required";
+    $("#location-improvement").textContent = site.kind === "farm" ? `Seeds in your bag: ${progress.economy.inventory.seeds}` : "";
+    $("#map-place").textContent = site.action;
+    $("#map-place").disabled = !local;
+    $("#map-local-help").textContent = local ? "You're close enough to interact here." : "Visit this place to interact. The map doesn't move you there.";
+  }
+  $("#waypoint-toggle").textContent = progress.waypoint === selectedSite ? "CLEAR WAYPOINT" : "SET WAYPOINT";
+  $("#waypoint-toggle").setAttribute("aria-label", `${progress.waypoint === selectedSite ? "Clear waypoint for" : "Set waypoint to"} ${site.name}`);
+  document.querySelectorAll("[data-site]").forEach((button) => button.setAttribute("aria-pressed", String(Number(button.dataset.site) === selectedSite)));
+  if (!$("#map-content").hidden) drawMap();
+  const hint = $("#waypoint-hint");
+  hint.hidden = progress.waypoint === null;
+  if (progress.waypoint !== null) {
+    const destination = places[progress.waypoint];
+    const waypoint = locationStatus(player.position.x, player.position.z, progress.waypoint, progress.traces);
+    hint.textContent = `WAYPOINT · ${destination.name} · ${formatDistance(waypoint)}`;
+  }
+}
+function selectSite(index) {
+  selectedSite = index;
+  updateMap();
+  $("#map-announcement").textContent = `${places[index].name}. ${$("#location-distance").textContent}. ${$("#location-traces").textContent}.`;
+}
+function setMapOpen(open, restoreFocus = true) {
+  if (open && !$("#village-panel").hidden) setPanel(null);
+  $("#map-content").hidden = !open;
+  $(".map-card").classList.toggle("is-open", open);
+  $("#map-toggle").setAttribute("aria-expanded", String(open));
+  $("#map-toggle").textContent = open ? "CLOSE" : "OPEN MAP";
+  updateMap();
+  if (!open && restoreFocus) $("#map-toggle").focus();
+}
+places.forEach((site, index) => {
+  const marker = document.createElement("button");
+  marker.type = "button"; marker.className = "map-marker"; marker.dataset.site = String(index);
+  marker.style.left = `${(site.x + 24) / 48 * 100}%`;
+  marker.style.top = `${(site.z + 24) / 48 * 100}%`;
+  marker.setAttribute("aria-label", `Select ${site.name} on map`);
+  const number = document.createElement("span"); number.textContent = String(index + 1); marker.append(number);
+  marker.addEventListener("click", () => selectSite(index));
+  $("#map-markers").append(marker);
+  const button = document.createElement("button");
+  button.type = "button"; button.dataset.site = String(index); button.textContent = site.name;
+  button.addEventListener("click", () => selectSite(index));
+  $("#location-list").append(button);
+});
+$("#waypoint-toggle").addEventListener("click", () => {
+  progress.waypoint = progress.waypoint === selectedSite ? null : selectedSite;
+  save(); updateMap();
+  $("#map-announcement").textContent = progress.waypoint === null ? "Waypoint cleared." : `Waypoint set to ${places[selectedSite].name}.`;
+});
+$("#map-shape").addEventListener("click", () => shapeSite(selectedSite));
+$("#map-talk").addEventListener("click", () => talkTo(selectedSite));
+$("#map-place").addEventListener("click", () => interactPlace(selectedSite, $("#map-toggle")));
+$("#near-trace").addEventListener("click", interact);
+$("#near-shape").addEventListener("click", () => { updateHud(); shapeSite(near); });
+$("#near-talk").addEventListener("click", () => { updateHud(); talkTo(near); });
+$("#near-place").addEventListener("click", () => { updateHud(); interactPlace(near, $("#near-place")); });
+$("#bag-toggle").addEventListener("click", () => setPanel($("#village-panel").hidden ? "bag" : null, $("#bag-toggle")));
+$("#panel-close").addEventListener("click", () => setPanel(null));
+function updateHud() {
+  let distance = Infinity; near = null;
+  places.forEach((site, index) => {
+    const d = Math.hypot(player.position.x - site.x, player.position.z - site.z);
+    if (d < distance) { distance = d; near = index; }
+  });
+  const closest = places[near];
+  $("#nearest-name").textContent = distance < 7 ? closest.name : "Mossbell Village";
+  $("#nearest-note").textContent = distance < 7 ? closest.note : "The village is yours to wander";
+  if (distance >= 2.8) near = null;
+  $("#near-actions").hidden = near === null;
+  if (near !== null) {
+    const quietSite = near < sites.length;
+    $("#near-trace").hidden = !quietSite;
+    $("#near-shape").hidden = !quietSite;
+    $("#near-talk").hidden = !quietSite;
+    $("#near-place").hidden = quietSite;
+    $("#near-trace").textContent = `${closest.action} · E`;
+    if (quietSite) {
+      $("#near-shape").textContent = `${progress.improvements[near] ? closest.remove : closest.make} · R`;
+      $("#near-talk").textContent = `Talk to ${closest.resident} · T`;
+    } else $("#near-place").textContent = `${closest.action} · E`;
+  }
+  if (!$("#village-panel").hidden) updatePanel();
+  updateMap();
+}
+function frame(time) {
+  frameRequest = null;
+  const dt = last ? Math.min((time - last) / 1000, .05) : 0; last = time;
+  const pressed = (key, direction) => keys.has(key) || touch.has(direction);
+  const horizontal = Number(pressed("d", "right") || keys.has("arrowright")) - Number(pressed("a", "left") || keys.has("arrowleft"));
+  const vertical = Number(pressed("s", "down") || keys.has("arrowdown")) - Number(pressed("w", "up") || keys.has("arrowup"));
+  if (horizontal || vertical) {
+    const length = Math.hypot(horizontal, vertical);
+    const speed = (keys.has("shift") || touch.has("faster") ? 5.8 : 3.6) * dt / length;
+    // Screen-space directions follow the fixed camera's ground-plane axes.
+    const dx = (horizontal * .81 + vertical * .59) * speed;
+    const dz = (-horizontal * .59 + vertical * .81) * speed;
+    if (isWalkable(player.position.x + dx, player.position.z)) player.position.x += dx;
+    if (isWalkable(player.position.x, player.position.z + dz)) player.position.z += dz;
+    player.rotation.y = Math.atan2(dx, dz);
+    walkTime += dt * 12;
+    leftFoot.position.z = Math.sin(walkTime) * .17;
+    rightFoot.position.z = -leftFoot.position.z;
+    saveTimer += dt;
+    if (saveTimer > 2) { save(); saveTimer = 0; }
+  } else { leftFoot.position.z = 0; rightFoot.position.z = 0; }
+  const onBridge = Math.abs(player.position.x - bridge.x) < bridge.length / 2
+    && Math.abs(player.position.z - bridge.z) < bridge.width / 2 - bridge.clearance;
+  player.position.y += ((onBridge ? .43 : 0) - player.position.y) * (1 - Math.exp(-14 * dt));
+  const follow = reducedMotion.matches ? 1 : 1 - Math.exp(-5 * dt);
+  cameraTarget.lerp(new THREE.Vector3(player.position.x, 0, player.position.z), follow);
+  camera.position.set(cameraTarget.x + 16, 23, cameraTarget.z + 22);
+  camera.lookAt(cameraTarget.x, .6, cameraTarget.z);
+  hudTimer += dt;
+  if (hudTimer > .2) { updateHud(); hudTimer = 0; }
+  renderer.render(scene, camera);
+  if (horizontal || vertical || Math.hypot(cameraTarget.x - player.position.x, cameraTarget.z - player.position.z) > .005 || Math.abs(player.position.y - (onBridge ? .43 : 0)) > .005) wake();
+  else { last = 0; updateHud(); }
+}
+
+addEventListener("resize", resize);
+addEventListener("keydown", (event) => {
+  const key = event.key.toLowerCase();
+  if (key === "escape" && !$("#village-panel").hidden) { event.preventDefault(); setPanel(null); return; }
+  if (key === "escape" && !$("#map-content").hidden) { event.preventDefault(); setMapOpen(false); return; }
+  if (key === "m" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault(); setMapOpen($("#map-content").hidden); return;
+  }
+  if (key === "b" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault(); setPanel($("#village-panel").hidden ? "bag" : null, $("#bag-toggle")); return;
+  }
+  if (["e", "r", "t"].includes(key) && event.target instanceof HTMLButtonElement && event.target.closest("#map-content, #village-panel")) return;
+  if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift", "e", "r", "t"].includes(key)) {
+    event.preventDefault(); keys.add(key); wake();
+    if (key === "e" && !event.repeat) interact();
+    if (key === "r" && !event.repeat) { updateHud(); shapeSite(near); }
+    if (key === "t" && !event.repeat) { updateHud(); talkTo(near); }
+  }
+});
+addEventListener("keyup", (event) => {
+  if (keys.delete(event.key.toLowerCase())) { save(); wake(); }
+});
+addEventListener("blur", () => { keys.clear(); touch.clear(); save(); wake(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    keys.clear(); touch.clear(); save();
+    clearTimeout(cropTimer);
+    if (frameRequest !== null) cancelAnimationFrame(frameRequest);
+    frameRequest = null;
+  } else { refreshCrops(); wake(); }
+  last = 0;
+});
+document.querySelectorAll("[data-move], #wander-button").forEach((button) => {
+  const direction = button.dataset.move || "faster";
+  button.addEventListener("pointerdown", (event) => { event.preventDefault(); button.setPointerCapture(event.pointerId); touch.add(direction); wake(); });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(type, () => { touch.delete(direction); save(); wake(); });
+});
+$("#interact-button").addEventListener("click", interact);
+$("#map-toggle").addEventListener("click", () => setMapOpen($("#map-content").hidden));
+$("#quality").addEventListener("click", () => {
+  progress.quality = progress.quality === "high" ? "low" : "high";
+  $("#quality").textContent = `DETAIL: ${progress.quality.toUpperCase()}`; resize(); save();
+});
+for (const [selector, direction] of [["#zoom-in", 1], ["#zoom-out", -1]]) $(selector).addEventListener("click", () => { zoom = clamp(zoom + direction * .15, .7, 1.45); resize(); });
+renderer.domElement.addEventListener("webglcontextlost", (event) => { event.preventDefault(); $("#loading").textContent = "Graphics were interrupted. Please reload to return to the village."; $("#loading").classList.remove("is-gone"); });
+$("#quality").textContent = `DETAIL: ${progress.quality.toUpperCase()}`;
+resize(); updateHud(); refreshCrops(); $("#loading").classList.add("is-gone");
+if (start.moved) { save(); toast("Your previous position was obstructed, so you were placed nearby.", 6000); }
+wake();

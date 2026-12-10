@@ -3,106 +3,95 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta
-      name="description"
-      content="Wander through a hand-painted pixel-art valley in Wanderlight."
-    />
+    <meta name="description" content="A small 3D pixel-art village to wander in." />
     <meta name="theme-color" content="#172922" />
-    <title>Wanderlight — a little valley to wander</title>
+    <title>Wanderlight — a little village to wander</title>
   </head>
   <body>
     <main id="app">
-      <div id="world" aria-label="Wanderlight pixel-art valley"></div>
+      <div id="world" aria-label="A three-dimensional pixel-art village"></div>
       <header class="topbar">
-        <a class="wordmark" href="./" aria-label="Wanderlight home">
-          <span class="wordmark-mark" aria-hidden="true">✳</span>
-          <span>WANDERLIGHT</span>
-        </a>
-        <span class="topbar-note"><i aria-hidden="true"></i> A little world for the long way around</span>
+        <a class="wordmark" href="./"><span aria-hidden="true">✳</span> WANDERLIGHT</a>
+        <span class="topbar-note">A little world for the long way around</span>
         <div class="topbar-actions">
-          <span id="place-readout" class="place-readout">THE MEADOW</span>
-          <button id="sound-toggle" class="topbar-button" type="button" aria-label="Toggle locally generated ambient sound" aria-pressed="false">SOUND OFF</button>
-          <button id="customize-toggle" class="topbar-button" type="button" aria-controls="customize-panel" aria-expanded="false">YOU</button>
+          <button id="bag-toggle" class="topbar-button" type="button" aria-expanded="false" aria-controls="village-panel">BAG</button>
+          <button id="quality" class="topbar-button" type="button" aria-label="Change rendering quality">DETAIL: HIGH</button>
+          <button id="zoom-out" class="topbar-button" type="button" aria-label="Zoom out">−</button>
+          <button id="zoom-in" class="topbar-button" type="button" aria-label="Zoom in">+</button>
         </div>
       </header>
-
-      <aside id="customize-panel" class="customize-panel" aria-label="Your wanderer" hidden>
-        <div class="eyebrow">MAKE YOURSELF AT HOME</div>
-        <h2>Your little story</h2>
-        <label for="identity-name">A name, if you like</label>
-        <input id="identity-name" type="text" maxlength="16" autocomplete="off" placeholder="Wanderer" />
-        <fieldset>
-          <legend>Choose a color to wander in</legend>
-          <div class="palette-row">
-            <button type="button" data-palette="fern" aria-label="Fern green" aria-pressed="false" style="--swatch:#527c70"></button>
-            <button type="button" data-palette="blue" aria-label="River blue" aria-pressed="false" style="--swatch:#6b7896"></button>
-            <button type="button" data-palette="rose" aria-label="Dusk rose" aria-pressed="false" style="--swatch:#a17776"></button>
-            <button type="button" data-palette="moss" aria-label="Moss gold" aria-pressed="false" style="--swatch:#89935b"></button>
-          </div>
-        </fieldset>
-        <label for="identity-mood">Your kind of wandering</label>
-        <select id="identity-mood">
-          <option value="long-way">Taking the long way</option>
-          <option value="bird-friend">Following the birds</option>
-          <option value="river-listener">Listening to the river</option>
-        </select>
-        <p id="identity-note" class="identity-note">Let the long way be its own reward.</p>
-        <input id="identity-palette" type="hidden" value="fern" />
-        <div class="customize-footer">
-          <span id="wanderer-label">Your wanderer</span>
-          <button id="undo-trace" type="button" disabled>Undo last trace</button>
-        </div>
-      </aside>
-
-      <aside class="guide-panel" aria-label="Wanderlight field notes">
-        <div class="panel-kicker"><span aria-hidden="true">✦</span> A QUIET PLACE TO BE</div>
+      <aside class="guide-panel" aria-label="Field notes">
+        <div class="panel-kicker">✦ &nbsp; A QUIET PLACE TO BE</div>
         <h1>Take the<br /><em>long way home.</em></h1>
-        <p>Follow the river, find the old village, or take the longer path through orchard and meadow. Nothing to finish here.</p>
-        <div class="weather-readout"><i aria-hidden="true"></i><span id="weather-readout">A LITTLE BREEZE · DAYLIGHT</span></div>
-        <div class="nearby-place">
-          <span class="place-mark" aria-hidden="true">⌖</span>
-          <div>
-            <span class="eyebrow">NEARBY</span>
-            <strong id="nearest-name">Fernwake Meadow</strong>
-            <small id="nearest-note">The valley is yours to wander</small>
-          </div>
-        </div>
-        <div class="field-footer">
-          <span class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-          <span>Wander · <kbd>Shift</kbd> stroll · <kbd>E</kbd> leave a small trace · pinch / scroll to zoom</span>
-        </div>
+        <p>A little 3D village by the water. Follow a path, cross the bridge, or simply stay awhile. Nothing to finish here.</p>
+        <div class="nearby-place"><span class="place-mark">⌖</span><div><span class="eyebrow">NEARBY</span><strong id="nearest-name">Mossbell Village</strong><small id="nearest-note">The village is yours to wander</small></div></div>
+        <div class="field-footer">WASD / arrows to move · E to interact · R to shape a place · T to chat · M for map · B for bag</div>
+        <p class="slice-note">A small 3D slice of Wanderlight. Your original valley save stays safely in this browser.</p>
       </aside>
-
-      <section class="map-card" aria-label="Field map">
-        <div class="map-heading">
-          <div>
-            <span class="eyebrow">FIELD MAP</span>
-            <strong>Places remembered</strong>
+      <section class="map-card" aria-label="Village map">
+        <div class="map-heading"><div><span class="eyebrow">FIELD MAP · NORTH UP</span><strong>Mossbell &amp; the river</strong></div><button id="map-toggle" type="button" aria-expanded="false" aria-controls="map-content">OPEN MAP</button></div>
+        <div id="map-content" hidden>
+          <p class="map-intro">Choose a place to see what is happening there.</p>
+          <div class="map-graphic">
+            <canvas id="minimap" width="480" height="360" aria-label="Map of the village, river, paths and your position"></canvas>
+            <div id="map-markers" aria-label="Places on the map"></div>
+            <span id="map-player" aria-hidden="true"></span>
           </div>
-          <button id="map-toggle" type="button" aria-expanded="true" aria-controls="map-content">−</button>
-        </div>
-        <div id="map-content">
-          <canvas id="minimap" width="240" height="180" aria-label="Map of the valley and your position"></canvas>
-          <div class="map-legend"><span><i class="you-dot"></i> YOU</span><span><i class="place-dot"></i> PLACES</span></div>
+          <div class="map-legend"><span><i class="you-dot"></i> YOU</span><span><i class="place-dot"></i> PLACES</span><span><i class="waypoint-dot"></i> WAYPOINT</span></div>
+          <div id="location-list" class="location-list" role="group" aria-label="Select a place"></div>
+          <section class="location-detail" aria-labelledby="location-name">
+            <span class="eyebrow">A LITTLE PLACE TO PAUSE</span>
+            <h2 id="location-name"></h2>
+            <p id="location-note"></p>
+            <div class="location-stats"><span id="location-distance"></span><span id="location-traces"></span><span id="location-resident"></span><span id="location-improvement"></span></div>
+            <button id="waypoint-toggle" type="button"></button>
+            <div class="map-actions"><button id="map-shape" type="button" aria-describedby="map-local-help"></button><button id="map-talk" type="button" aria-describedby="map-local-help"></button><button id="map-place" type="button" aria-describedby="map-local-help" hidden></button></div>
+            <p id="map-local-help" class="map-help">Visit this spot to make changes or talk to its neighbor.</p>
+            <p class="map-help">A waypoint is a direction, not a route. Cross the river by the bridge.</p>
+          </section>
         </div>
       </section>
-
-      <div class="bottom-hint">WANDER WITHOUT HURRY <span>·</span> FOLLOW THE WATER</div>
-      <div id="interaction-hint" class="interaction-hint" aria-live="polite"></div>
+      <section id="village-panel" class="village-panel" aria-labelledby="panel-title" hidden>
+            <div class="panel-heading"><div><span class="eyebrow">YOUR LITTLE VILLAGE</span><h2 id="panel-title">Your bag</h2></div><button id="panel-close" type="button">CLOSE</button></div>
+            <div class="inventory" aria-label="Your inventory">
+              <div><strong id="inventory-seeds">3</strong><span>SEEDS</span></div>
+              <div><strong id="inventory-turnips">2</strong><span>TURNIPS</span></div>
+              <div><strong id="inventory-coins">6</strong><span>VILLAGE COINS</span></div>
+            </div>
+            <p id="bag-info" class="panel-copy">Your supplies stay in this browser. Visit the garden to grow turnips and the square to trade. Village coins are not real money.</p>
+            <div id="farm-section" hidden>
+              <p class="panel-copy">Plant 1 seed in an empty plot. After 30 seconds, harvest 1 turnip. Crops keep growing while you're away.</p>
+              <div id="plot-list" class="plot-list" role="group" aria-label="Garden plots"></div>
+            </div>
+            <div id="market-section" hidden>
+              <p class="panel-copy">Trade as much or as little as you like. Village coins are local to this game, not real money.</p>
+              <div id="trade-list" class="trade-list" role="group" aria-label="Market offers"></div>
+            </div>
+            <p id="panel-local-help" class="panel-copy"></p>
+            <p id="panel-message" class="panel-message" role="status" aria-live="polite"></p>
+      </section>
+      <div id="waypoint-hint" class="waypoint-hint" hidden></div>
+      <div id="map-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="bottom-hint">WANDER WITHOUT HURRY &nbsp; · &nbsp; FOLLOW THE WATER</div>
+      <div id="near-actions" class="near-actions" role="group" aria-label="Nearby village interactions" hidden>
+        <button id="near-trace" type="button"></button>
+        <button id="near-shape" type="button"></button>
+        <button id="near-talk" type="button"></button>
+        <button id="near-place" type="button" hidden></button>
+      </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-      <section class="touch-controls" aria-label="Touch movement controls">
+      <section class="touch-controls" aria-label="Touch controls">
         <div class="touch-pad" role="group" aria-label="Move around">
           <button type="button" data-move="up" aria-label="Move up">↑</button>
           <button type="button" data-move="left" aria-label="Move left">←</button>
           <button type="button" data-move="down" aria-label="Move down">↓</button>
           <button type="button" data-move="right" aria-label="Move right">→</button>
         </div>
-        <button id="wander-button" class="wander-button" type="button" aria-label="Hold to stroll faster">WANDER</button>
-        <button id="interact-button" class="interact-button" type="button" aria-label="Leave a small trace">E</button>
+        <button id="wander-button" class="wander-button" type="button">FASTER</button>
+        <button id="interact-button" class="interact-button" type="button" aria-label="Interact with nearby place">✦</button>
       </section>
-      <div class="loading-screen" id="loading"><span>✳</span> Gathering the light...</div>
+      <div class="loading-screen" id="loading" role="status">✳ &nbsp; Gathering the light...</div>
     </main>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>
