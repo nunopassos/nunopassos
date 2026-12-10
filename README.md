@@ -40,3 +40,9 @@ lighting, and fog shift through a full day and night, while clear weather, soft
 mist, and rain arrive on a gentle timer. Choose a weather state from the small
 atmosphere control to hold it, or return to Auto. The world uses original
 procedural geometry rather than external art assets.
+
+Rendering quality adapts to device capability, display refresh rate, and
+sustained frame time. It adjusts pixel ratio, shadow resolution, foliage and
+weather detail; quality returns to a higher tier after performance recovers.
+The LOW toggle forces the economical preset, while hidden tabs and offscreen
+canvases pause rendering and idle exploration settles to 30 FPS.
