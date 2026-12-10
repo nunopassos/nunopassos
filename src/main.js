@@ -3,6 +3,10 @@ import "./style.css";
 
 const WORLD_LIMIT = 48;
 const MAP_RANGE = 56;
+const DISCOVERY_RADIUS = 4;
+const EXPLORE_CELL_SIZE = 4;
+const EXPLORE_GRID_SIZE = Math.ceil((MAP_RANGE * 2) / EXPLORE_CELL_SIZE);
+const PROGRESS_KEY = "wanderlight-progress-v1";
 const clock = new THREE.Clock();
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#c7d9d4");
@@ -58,6 +62,36 @@ const landmarks = [
   { name: "Willowroot Shrine", subtitle: "Something old and gentle", x: -32, z: 29, kind: "shrine", icon: "✳", color: "#d0bca1" },
   { name: "Driftwatch Arch", subtitle: "An open door to nowhere", x: 8, z: 37, kind: "arch", icon: "⌒", color: "#e2d3b5" },
 ];
+
+function loadProgress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+    if (!saved || saved.version !== 1) return { visited: [], explored: [], position: null };
+    const validNames = new Set(landmarks.map((place) => place.name));
+    const visited = Array.isArray(saved.visited)
+      ? saved.visited.filter((name) => validNames.has(name))
+      : [];
+    const explored = Array.isArray(saved.explored)
+      ? saved.explored.filter((index) => Number.isInteger(index) && index >= 0 && index < EXPLORE_GRID_SIZE ** 2)
+      : [];
+    const position = saved.position &&
+      Number.isFinite(saved.position.x) &&
+      Number.isFinite(saved.position.z)
+      ? {
+          x: THREE.MathUtils.clamp(saved.position.x, -WORLD_LIMIT, WORLD_LIMIT),
+          z: THREE.MathUtils.clamp(saved.position.z, -WORLD_LIMIT, WORLD_LIMIT),
+        }
+      : null;
+    return { visited, explored, position };
+  } catch (error) {
+    console.warn("Wanderlight progress could not be loaded.", error);
+    return { visited: [], explored: [], position: null };
+  }
+}
+
+const savedProgress = loadProgress();
+const visited = new Set(savedProgress.visited);
+const exploredCells = new Set(savedProgress.explored);
 
 const paths = [
   [[-5, 11], [-12, 7], [-22, 4], [-32, 0]],
@@ -376,7 +410,7 @@ shadow.rotation.x = -Math.PI / 2;
 shadow.position.y = 0.06;
 scene.add(shadow);
 
-const spawn = { x: -5, z: 11 };
+const spawn = savedProgress.position || { x: -5, z: 11 };
 const position = new THREE.Vector3(spawn.x, terrainHeight(spawn.x, spawn.z), spawn.z);
 player.position.copy(position);
 
@@ -401,12 +435,52 @@ let movedPointer = false;
 let lastPointer = { x: 0, y: 0 };
 let dragOrigin = { x: 0, y: 0 };
 let toastTimer;
-const visited = new Set();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const landmarkButtons = new Map();
 const minimap = document.querySelector("#minimap");
 const mapContext = minimap.getContext("2d");
+let lastSavedPosition = { x: position.x, z: position.z };
+let saveTimer = 0;
+let lastExploredGridCell = null;
+let ambientAudio;
+
+function saveProgress() {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+      version: 1,
+      visited: [...visited],
+      explored: [...exploredCells],
+      position: { x: position.x, z: position.z },
+    }));
+    lastSavedPosition = { x: position.x, z: position.z };
+  } catch (error) {
+    console.warn("Wanderlight progress could not be saved.", error);
+  }
+}
+
+function revealNearbyMap() {
+  const gridX = Math.floor((position.x + MAP_RANGE) / EXPLORE_CELL_SIZE);
+  const gridZ = Math.floor((position.z + MAP_RANGE) / EXPLORE_CELL_SIZE);
+  const gridCell = gridZ * EXPLORE_GRID_SIZE + gridX;
+  if (gridCell === lastExploredGridCell) return;
+  lastExploredGridCell = gridCell;
+  const radius = Math.ceil(10 / EXPLORE_CELL_SIZE);
+  let changed = false;
+  for (let z = Math.max(0, gridZ - radius); z <= Math.min(EXPLORE_GRID_SIZE - 1, gridZ + radius); z += 1) {
+    for (let x = Math.max(0, gridX - radius); x <= Math.min(EXPLORE_GRID_SIZE - 1, gridX + radius); x += 1) {
+      const worldX = -MAP_RANGE + (x + 0.5) * EXPLORE_CELL_SIZE;
+      const worldZ = -MAP_RANGE + (z + 0.5) * EXPLORE_CELL_SIZE;
+      if (Math.hypot(worldX - position.x, worldZ - position.z) > 10) continue;
+      const index = z * EXPLORE_GRID_SIZE + x;
+      if (!exploredCells.has(index)) {
+        exploredCells.add(index);
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveProgress();
+}
 
 function makeLandmarkList() {
   const list = document.querySelector("#landmark-list");
@@ -414,7 +488,8 @@ function makeLandmarkList() {
     const button = document.createElement("button");
     button.className = "landmark-button";
     button.type = "button";
-    button.innerHTML = `<span class="landmark-icon" style="--place-color:${place.color}">${place.icon}</span><span class="landmark-copy"><strong>${place.name}</strong><small>${place.subtitle}</small></span><span class="landmark-arrow" aria-hidden="true">↗</span>`;
+    button.innerHTML = `<span class="landmark-icon" style="--place-color:${place.color}">${place.icon}</span><span class="landmark-copy"><strong>${visited.has(place.name) ? place.name : "Uncharted wonder"}</strong><small>${visited.has(place.name) ? place.subtitle : "Keep wandering to uncover it"}</small></span><span class="landmark-arrow" aria-hidden="true">↗</span>`;
+    button.disabled = !visited.has(place.name);
     button.addEventListener("click", () => setDestination(place.x, place.z));
     list.append(button);
     landmarkButtons.set(place.name, button);
@@ -438,6 +513,75 @@ function showToast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
 }
+
+function createAmbientAudio() {
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) return null;
+
+  const context = new AudioContextConstructor();
+  const master = context.createGain();
+  master.gain.value = 0;
+  master.connect(context.destination);
+
+  for (const [frequency, waveform, volume] of [
+    [110, "sine", 0.22],
+    [164.81, "triangle", 0.1],
+  ]) {
+    const oscillator = context.createOscillator();
+    const voice = context.createGain();
+    oscillator.type = waveform;
+    oscillator.frequency.value = frequency;
+    voice.gain.value = volume;
+    oscillator.connect(voice);
+    voice.connect(master);
+    oscillator.start();
+  }
+
+  const noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+  const noiseData = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < noiseData.length; i += 1) noiseData[i] = Math.random() * 2 - 1;
+  const noise = context.createBufferSource();
+  const filter = context.createBiquadFilter();
+  const wind = context.createGain();
+  noise.buffer = noiseBuffer;
+  noise.loop = true;
+  filter.type = "lowpass";
+  filter.frequency.value = 480;
+  wind.gain.value = 0.08;
+  noise.connect(filter);
+  filter.connect(wind);
+  wind.connect(master);
+  noise.start();
+
+  return { context, master };
+}
+
+async function toggleAmbientAudio() {
+  const button = document.querySelector("#audio-toggle");
+  try {
+    if (!ambientAudio) ambientAudio = createAmbientAudio();
+    if (!ambientAudio) {
+      showToast("Ambient sound is not available in this browser");
+      return;
+    }
+
+    const enabled = button.getAttribute("aria-pressed") !== "true";
+    await ambientAudio.context.resume();
+    ambientAudio.master.gain.cancelScheduledValues(ambientAudio.context.currentTime);
+    ambientAudio.master.gain.setTargetAtTime(
+      enabled ? 0.3 : 0,
+      ambientAudio.context.currentTime,
+      0.5,
+    );
+    button.setAttribute("aria-pressed", String(enabled));
+    button.textContent = enabled ? "♫ SOUND ON" : "♫ SOUND OFF";
+  } catch (error) {
+    console.warn("Wanderlight ambient sound could not be started.", error);
+    showToast("Ambient sound could not be started");
+  }
+}
+
+document.querySelector("#audio-toggle").addEventListener("click", toggleAmbientAudio);
 
 function updateMap() {
   const size = minimap.width;
@@ -472,7 +616,19 @@ function updateMap() {
     mapContext.lineWidth = 3.2;
     mapContext.stroke();
   }
-  landmarks.forEach((place) => {
+  for (let index = 0; index < EXPLORE_GRID_SIZE ** 2; index += 1) {
+    if (exploredCells.has(index)) continue;
+    const gridX = index % EXPLORE_GRID_SIZE;
+    const gridZ = Math.floor(index / EXPLORE_GRID_SIZE);
+    const worldX = -MAP_RANGE + gridX * EXPLORE_CELL_SIZE;
+    const worldZ = -MAP_RANGE + gridZ * EXPLORE_CELL_SIZE;
+    const x = center + worldX * scale;
+    const y = center + worldZ * scale;
+    const cell = EXPLORE_CELL_SIZE * scale + 0.5;
+    mapContext.fillStyle = "rgba(39, 57, 48, .94)";
+    mapContext.fillRect(x, y, cell, cell);
+  }
+  landmarks.filter((place) => visited.has(place.name)).forEach((place) => {
     const x = center + place.x * scale;
     const y = center + place.z * scale;
     mapContext.beginPath();
@@ -500,13 +656,23 @@ function updateHud() {
     .sort((a, b) => a.distance - b.distance)[0];
   document.querySelector("#coordinates").textContent =
     `${Math.round(position.x).toString().padStart(2, "0")} · ${Math.round(position.z).toString().padStart(2, "0")}`;
-  document.querySelector("#nearest-name").textContent = nearest.place.name;
+  document.querySelector("#nearest-name").textContent =
+    visited.has(nearest.place.name) ? nearest.place.name : "A hidden wonder";
   document.querySelector("#nearest-distance").textContent =
-    nearest.distance < 2.5 ? "You made it. Take a moment." : `${Math.round(nearest.distance)} steps away`;
+    visited.has(nearest.place.name) && nearest.distance < 2.5
+      ? "You made it. Take a moment."
+      : `${Math.round(nearest.distance)} steps ${visited.has(nearest.place.name) ? "away" : "to discover"}`;
   document.querySelector("#found-count").textContent = `${visited.size} / ${landmarks.length}`;
   landmarks.forEach((place) => {
     const distance = Math.hypot(place.x - position.x, place.z - position.z);
-    landmarkButtons.get(place.name).classList.toggle("is-near", distance < 3.2);
+    const button = landmarkButtons.get(place.name);
+    button.classList.toggle("is-near", distance < DISCOVERY_RADIUS && !visited.has(place.name));
+    button.classList.toggle("is-found", visited.has(place.name));
+    button.disabled = !visited.has(place.name);
+    button.querySelector("strong").textContent = visited.has(place.name) ? place.name : "Uncharted wonder";
+    button.querySelector("small").textContent =
+      visited.has(place.name) ? place.subtitle : "Keep wandering to uncover it";
+    place.marker.visible = visited.has(place.name) || distance < 10;
   });
 }
 
@@ -561,13 +727,16 @@ function movePlayer(dx, dz) {
 }
 
 function updateVisitState() {
+  let discovered = false;
   landmarks.forEach((place) => {
-    if (!visited.has(place.name) && Math.hypot(place.x - position.x, place.z - position.z) < 3.2) {
+    if (!visited.has(place.name) && Math.hypot(place.x - position.x, place.z - position.z) < DISCOVERY_RADIUS) {
       visited.add(place.name);
       landmarkButtons.get(place.name).classList.add("is-found");
       showToast(`Found ${place.name}`);
+      discovered = true;
     }
   });
+  if (discovered) saveProgress();
 }
 
 function handlePointerDown(event) {
@@ -634,7 +803,16 @@ function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
   handleMovement(delta);
+  revealNearbyMap();
   updateVisitState();
+  saveTimer += delta;
+  if (
+    saveTimer >= 3 &&
+    Math.hypot(position.x - lastSavedPosition.x, position.z - lastSavedPosition.z) > 1.5
+  ) {
+    saveProgress();
+    saveTimer = 0;
+  }
   const walking = keys.size > 0 || target.x !== null;
   character.position.y = walking ? Math.sin(clock.elapsedTime * 10) * 0.055 : 0;
   player.position.set(position.x, position.y, position.z);
@@ -660,5 +838,6 @@ function animate() {
 }
 
 animate();
+window.addEventListener("pagehide", saveProgress);
 document.querySelector("#loading").classList.add("is-gone");
 showToast("Your little world is ready");

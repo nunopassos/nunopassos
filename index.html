@@ -20,6 +20,9 @@
           <span>WANDERLIGHT</span>
         </a>
         <div class="topbar-note"><span class="live-dot"></span> A quiet place, all yours</div>
+        <button id="audio-toggle" class="audio-toggle" type="button" aria-pressed="false">
+          ♫ SOUND OFF
+        </button>
         <div class="coordinates" aria-live="polite">
           <span class="eyebrow">YOUR POSITION</span>
           <span id="coordinates">00 · 00</span>
@@ -35,8 +38,8 @@
           <span class="stop-icon" aria-hidden="true">⌖</span>
           <div>
             <span class="eyebrow">NEAREST WONDER</span>
-            <strong id="nearest-name">Fernwake Camp</strong>
-            <span id="nearest-distance" class="distance">A good place to begin</span>
+            <strong id="nearest-name">A hidden wonder</strong>
+            <span id="nearest-distance" class="distance">Keep wandering to find one</span>
           </div>
         </div>
 
@@ -56,11 +59,11 @@
 
       <section class="map-card" aria-label="World overview map">
         <div class="map-heading">
-          <span class="eyebrow">THE WHOLE WORLD</span>
+          <span class="eyebrow">YOUR DISCOVERED WORLD</span>
           <span class="map-compass" aria-hidden="true">N <i>↑</i></span>
         </div>
-        <canvas id="minimap" width="240" height="240" aria-label="Map showing your position and landmarks"></canvas>
-        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> PLACES</div>
+        <canvas id="minimap" width="240" height="240" aria-label="Map with fog over unexplored areas and markers for discovered landmarks"></canvas>
+        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> FOUND</div>
       </section>
 
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
