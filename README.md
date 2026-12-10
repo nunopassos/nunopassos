@@ -24,9 +24,15 @@ relative asset paths, so the static app can be deployed from a GitHub Pages
 project subpath. The Pages workflow builds and deploys changes pushed to `main`.
 
 Use **WASD** or the arrow keys to walk, **Shift** to jog, drag to look around,
-and click the ground or a place in the atlas to wander there.
+and click the ground or a place in the atlas to wander there. On touch screens,
+hold the on-screen direction buttons to walk, hold **Jog** to move faster, and
+drag the world to look around.
 
 Landmarks are revealed as you approach them. The atlas uncovers as you explore,
 and discovered places and your position are saved in this browser's local
 storage. Use **Sound off** in the top bar to opt in to generated ambient audio;
 sound is never started automatically.
+
+The landscape is generated from Three.js geometry at runtime; it includes
+layered hills, mixed groves, meadow flowers, drifting clouds, and small ambient
+fireflies without external art assets.

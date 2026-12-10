@@ -107,7 +107,8 @@ function terrainHeight(x, z) {
     Math.sin(x * 0.095) * 0.72 +
     Math.cos(z * 0.085) * 0.82 +
     Math.sin((x + z) * 0.052) * 1.1 +
-    Math.cos((x - z) * 0.041) * 0.56;
+    Math.cos((x - z) * 0.041) * 0.56 +
+    Math.sin(x * 0.31 + z * 0.17) * Math.cos(z * 0.27 - x * 0.12) * 0.19;
   const hills = [
     [-31, -24, 5.8, 13],
     [25, -31, 7.5, 15],
@@ -277,6 +278,241 @@ function addPines() {
 }
 addPines();
 
+function distanceToPath(x, z, path) {
+  let closest = Infinity;
+  for (let index = 0; index < path.length - 1; index += 1) {
+    const [x1, z1] = path[index];
+    const [x2, z2] = path[index + 1];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const t = THREE.MathUtils.clamp(((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz), 0, 1);
+    closest = Math.min(closest, Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)));
+  }
+  return closest;
+}
+
+function isClearOfPlaces(x, z, margin = 4) {
+  return !landmarks.some((place) => Math.hypot(x - place.x, z - place.z) < margin) &&
+    !paths.some((path) => distanceToPath(x, z, path) < 1.8) &&
+    Math.hypot(x + 5, z - 11) > 7;
+}
+
+function addBroadleafGroves() {
+  let seed = 19871;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const trees = [];
+  for (let index = 0; index < 92; index += 1) {
+    const x = (random() * 2 - 1) * 47;
+    const z = (random() * 2 - 1) * 47;
+    if (!isClearOfPlaces(x, z, 5)) continue;
+    const size = 0.72 + random() * 0.64;
+    trees.push({ x, z, size, hue: random() });
+  }
+  const trunks = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.13, 0.2, 1.45, 5),
+    materials.wood,
+    trees.length,
+  );
+  const crowns = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 1),
+    materials.leaf,
+    trees.length,
+  );
+  const upperCrowns = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.72, 1),
+    materials.leaf,
+    trees.length,
+  );
+  const matrix = new THREE.Matrix4();
+  trees.forEach((tree, index) => {
+    const y = terrainHeight(tree.x, tree.z);
+    matrix.compose(
+      new THREE.Vector3(tree.x, y + tree.size * 0.72, tree.z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(tree.size, tree.size, tree.size),
+    );
+    trunks.setMatrixAt(index, matrix);
+    matrix.compose(
+      new THREE.Vector3(tree.x, y + 1.8 * tree.size, tree.z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(tree.size * 1.05, tree.size * 1.15, tree.size),
+    );
+    crowns.setMatrixAt(index, matrix);
+    matrix.compose(
+      new THREE.Vector3(tree.x + 0.24 * tree.size, y + 2.45 * tree.size, tree.z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(tree.size * 0.7, tree.size * 0.75, tree.size * 0.7),
+    );
+    upperCrowns.setMatrixAt(index, matrix);
+    const foliage = new THREE.Color().setHSL(0.27 + tree.hue * 0.06, 0.32, 0.34 + tree.hue * 0.08);
+    crowns.setColorAt(index, foliage);
+    upperCrowns.setColorAt(index, foliage.clone().multiplyScalar(1.16));
+  });
+  trunks.castShadow = true;
+  crowns.castShadow = true;
+  upperCrowns.castShadow = true;
+  trunks.instanceMatrix.needsUpdate = true;
+  crowns.instanceMatrix.needsUpdate = true;
+  upperCrowns.instanceMatrix.needsUpdate = true;
+  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+  if (upperCrowns.instanceColor) upperCrowns.instanceColor.needsUpdate = true;
+  scene.add(trunks, crowns, upperCrowns);
+}
+addBroadleafGroves();
+
+function addDistantHills() {
+  let seed = 3217;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const ridgeColors = ["#718982", "#7d9287", "#899a8d"].map((color) =>
+    new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }),
+  );
+  for (let index = 0; index < 16; index += 1) {
+    const angle = (index / 16) * Math.PI * 2 + (random() - 0.5) * 0.12;
+    const radius = 59 + random() * 5;
+    const x = Math.cos(angle) * radius;
+    const z = Math.sin(angle) * radius;
+    const height = 13 + random() * 13;
+    const hill = new THREE.Mesh(
+      new THREE.ConeGeometry(9 + random() * 5, height, 6 + Math.floor(random() * 3)),
+      ridgeColors[index % ridgeColors.length],
+    );
+    hill.position.set(x, terrainHeight(x, z) + height * 0.46, z);
+    hill.rotation.y = random() * Math.PI;
+    hill.scale.x = 1.1 + random() * 0.7;
+    hill.castShadow = false;
+    hill.receiveShadow = false;
+    scene.add(hill);
+  }
+}
+addDistantHills();
+
+function addMeadowDetails() {
+  let seed = 51071;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const grass = [];
+  const blossoms = [];
+  for (let index = 0; index < 360; index += 1) {
+    const x = (random() * 2 - 1) * 46;
+    const z = (random() * 2 - 1) * 46;
+    if (!isClearOfPlaces(x, z, 3.5)) continue;
+    const size = 0.25 + random() * 0.3;
+    grass.push({ x, z, size, rotation: random() * Math.PI * 2, hue: random() });
+    if (index % 4 === 0) blossoms.push({ x: x + (random() - 0.5) * 0.5, z: z + (random() - 0.5) * 0.5, size });
+  }
+  const blades = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.18, 0.68, 4),
+    materials.leaf,
+    grass.length,
+  );
+  const matrix = new THREE.Matrix4();
+  const quaternion = new THREE.Quaternion();
+  grass.forEach((detail, index) => {
+    const tilt = new THREE.Euler((random() - 0.5) * 0.45, detail.rotation, (random() - 0.5) * 0.45);
+    quaternion.setFromEuler(tilt);
+    matrix.compose(
+      new THREE.Vector3(detail.x, terrainHeight(detail.x, detail.z) + detail.size * 0.5, detail.z),
+      quaternion,
+      new THREE.Vector3(detail.size, detail.size, detail.size),
+    );
+    blades.setMatrixAt(index, matrix);
+    blades.setColorAt(index, new THREE.Color().setHSL(0.25 + detail.hue * 0.08, 0.3, 0.36 + detail.hue * 0.12));
+  });
+  blades.castShadow = false;
+  blades.instanceMatrix.needsUpdate = true;
+  if (blades.instanceColor) blades.instanceColor.needsUpdate = true;
+  scene.add(blades);
+
+  const flowerMesh = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(0.13, 0),
+    materials.gold,
+    blossoms.length,
+  );
+  blossoms.forEach((flower, index) => {
+    matrix.compose(
+      new THREE.Vector3(flower.x, terrainHeight(flower.x, flower.z) + flower.size * 0.86, flower.z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), random() * Math.PI * 2),
+      new THREE.Vector3(flower.size, flower.size, flower.size),
+    );
+    flowerMesh.setMatrixAt(index, matrix);
+    flowerMesh.setColorAt(index, new THREE.Color().setHSL(0.08 + random() * 0.12, 0.56, 0.7));
+  });
+  flowerMesh.castShadow = false;
+  flowerMesh.instanceMatrix.needsUpdate = true;
+  if (flowerMesh.instanceColor) flowerMesh.instanceColor.needsUpdate = true;
+  scene.add(flowerMesh);
+}
+addMeadowDetails();
+
+const clouds = [];
+function addClouds() {
+  let seed = 7729;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const cloudMaterial = new THREE.MeshBasicMaterial({
+    color: "#f4edda",
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+  });
+  for (let index = 0; index < 9; index += 1) {
+    const cloud = new THREE.Group();
+    cloud.position.set((random() * 2 - 1) * 55, 17 + random() * 9, (random() * 2 - 1) * 55);
+    cloud.scale.setScalar(1.4 + random() * 1.5);
+    for (let puff = 0; puff < 4; puff += 1) {
+      const sphere = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), cloudMaterial);
+      sphere.position.set((puff - 1.5) * 0.9, random() * 0.45, (random() - 0.5) * 0.8);
+      sphere.scale.set(1.45 + random() * 0.35, 0.58 + random() * 0.26, 0.82 + random() * 0.3);
+      cloud.add(sphere);
+    }
+    cloud.userData.drift = 0.12 + random() * 0.12;
+    clouds.push(cloud);
+    scene.add(cloud);
+  }
+}
+addClouds();
+
+const fireflyCount = 34;
+const fireflyBasePositions = [];
+const fireflyPositions = new Float32Array(fireflyCount * 3);
+const fireflyGeometry = new THREE.BufferGeometry();
+let fireflySeed = 9181;
+const fireflyRandom = () => {
+  fireflySeed = (fireflySeed * 16807) % 2147483647;
+  return (fireflySeed - 1) / 2147483646;
+};
+for (let index = 0; index < fireflyCount; index += 1) {
+  const place = index % 2 === 0 ? landmarks[0] : landmarks[2];
+  const x = place.x + (fireflyRandom() - 0.5) * 15;
+  const z = place.z + (fireflyRandom() - 0.5) * 15;
+  const y = terrainHeight(x, z) + 0.6 + fireflyRandom() * 2;
+  fireflyBasePositions.push({ x, y, z, phase: fireflyRandom() * Math.PI * 2 });
+  fireflyPositions.set([x, y, z], index * 3);
+}
+fireflyGeometry.setAttribute("position", new THREE.BufferAttribute(fireflyPositions, 3));
+const fireflies = new THREE.Points(
+  fireflyGeometry,
+  new THREE.PointsMaterial({
+    color: "#f8dfa0",
+    size: 0.18,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    sizeAttenuation: true,
+  }),
+);
+scene.add(fireflies);
+
 function createLantern(parent, x, y, z) {
   const group = new THREE.Group();
   group.position.set(x, y, z);
@@ -293,6 +529,22 @@ function buildLandmark(place) {
   const root = new THREE.Group();
   root.position.set(place.x, terrainHeight(place.x, place.z), place.z);
   scene.add(root);
+  place.arrivalRings = Array.from({ length: 3 }, (_, index) => {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1, 0.075, 6, 32),
+      new THREE.MeshBasicMaterial({
+        color: place.color,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.16 + index * 0.035;
+    ring.visible = false;
+    root.add(ring);
+    return ring;
+  });
   const y = 0;
 
   if (place.kind === "camp") {
@@ -359,6 +611,55 @@ function buildLandmark(place) {
 }
 landmarks.forEach(buildLandmark);
 
+const burstCount = 44;
+const burstPositions = new Float32Array(burstCount * 3);
+const burstColors = new Float32Array(burstCount * 3);
+const burstGeometry = new THREE.BufferGeometry();
+burstGeometry.setAttribute("position", new THREE.BufferAttribute(burstPositions, 3));
+burstGeometry.setAttribute("color", new THREE.BufferAttribute(burstColors, 3));
+const arrivalBurst = new THREE.Points(
+  burstGeometry,
+  new THREE.PointsMaterial({
+    size: 0.25,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    sizeAttenuation: true,
+  }),
+);
+arrivalBurst.visible = false;
+arrivalBurst.frustumCulled = false;
+scene.add(arrivalBurst);
+const burstVelocities = Array.from({ length: burstCount }, () => new THREE.Vector3());
+let burstAge = 0;
+
+function triggerArrival(place) {
+  place.arrivalRings.forEach((ring, index) => {
+    ring.visible = true;
+    ring.scale.setScalar(0.7 + index * 0.28);
+    ring.material.opacity = 0.9 - index * 0.16;
+    ring.userData.age = -index * 0.12;
+  });
+  arrivalBurst.position.set(place.x, terrainHeight(place.x, place.z) + 1.5, place.z);
+  const gold = new THREE.Color("#ffdfa1");
+  const mint = new THREE.Color("#a8d7ba");
+  for (let index = 0; index < burstCount; index += 1) {
+    const angle = (index / burstCount) * Math.PI * 2 + Math.random() * 0.2;
+    const speed = 1.1 + Math.random() * 2.2;
+    burstVelocities[index].set(Math.cos(angle) * speed, 1 + Math.random() * 2.6, Math.sin(angle) * speed);
+    const color = index % 4 === 0 ? mint : gold;
+    burstColors.set([color.r, color.g, color.b], index * 3);
+    burstPositions.set([0, 0, 0], index * 3);
+  }
+  burstGeometry.attributes.color.needsUpdate = true;
+  burstGeometry.attributes.position.needsUpdate = true;
+  arrivalBurst.material.opacity = 0.95;
+  arrivalBurst.visible = true;
+  burstAge = 0;
+  showToast(`A new wonder: ${place.name}`);
+}
+
 function makeMarker(place) {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -391,17 +692,29 @@ const skin = new THREE.MeshStandardMaterial({ color: "#e8bb91", roughness: 0.9 }
 const outfit = new THREE.MeshStandardMaterial({ color: "#b86f54", roughness: 1, flatShading: true });
 const trousers = new THREE.MeshStandardMaterial({ color: "#344b48", roughness: 1, flatShading: true });
 const hatMaterial = new THREE.MeshStandardMaterial({ color: "#e5bd79", roughness: 1, flatShading: true });
-addMesh(character, new THREE.CapsuleGeometry(0.42, 0.7, 3, 6), outfit, [0, 1.15, 0]);
-addMesh(character, new THREE.SphereGeometry(0.36, 8, 6), skin, [0, 1.92, 0]);
-addMesh(character, new THREE.CylinderGeometry(0.4, 0.45, 0.14, 7), hatMaterial, [0, 2.2, 0]);
-addMesh(character, new THREE.ConeGeometry(0.32, 0.5, 6), hatMaterial, [0, 2.48, 0]);
-addMesh(character, new THREE.BoxGeometry(0.13, 0.58, 0.17), trousers, [-0.19, 0.55, 0]);
-addMesh(character, new THREE.BoxGeometry(0.13, 0.58, 0.17), trousers, [0.19, 0.55, 0]);
-addMesh(character, new THREE.BoxGeometry(0.16, 0.57, 0.16), outfit, [-0.49, 1.1, 0]);
-addMesh(character, new THREE.BoxGeometry(0.16, 0.57, 0.16), outfit, [0.49, 1.1, 0]);
+const scarfMaterial = new THREE.MeshStandardMaterial({
+  color: "#f0d48f",
+  roughness: 0.8,
+  emissive: "#6d4823",
+  emissiveIntensity: 0.18,
+  flatShading: true,
+});
+const backpackMaterial = new THREE.MeshStandardMaterial({ color: "#6f8b70", roughness: 1, flatShading: true });
+addMesh(character, new THREE.CapsuleGeometry(0.45, 0.76, 3, 7), outfit, [0, 1.18, 0]);
+addMesh(character, new THREE.SphereGeometry(0.37, 10, 7), skin, [0, 1.99, 0]);
+addMesh(character, new THREE.CylinderGeometry(0.46, 0.5, 0.15, 8), hatMaterial, [0, 2.28, 0]);
+addMesh(character, new THREE.ConeGeometry(0.34, 0.53, 7), hatMaterial, [0, 2.56, 0]);
+addMesh(character, new THREE.BoxGeometry(0.13, 0.58, 0.19), trousers, [-0.2, 0.55, 0]);
+addMesh(character, new THREE.BoxGeometry(0.13, 0.58, 0.19), trousers, [0.2, 0.55, 0]);
+addMesh(character, new THREE.BoxGeometry(0.16, 0.57, 0.17), outfit, [-0.52, 1.1, 0]);
+addMesh(character, new THREE.BoxGeometry(0.16, 0.57, 0.17), outfit, [0.52, 1.1, 0]);
+addMesh(character, new THREE.BoxGeometry(0.48, 0.5, 0.3), backpackMaterial, [0, 1.27, 0.36]);
+addMesh(character, new THREE.TorusGeometry(0.4, 0.075, 5, 12), scarfMaterial, [0, 1.63, 0]);
+addMesh(character, new THREE.BoxGeometry(0.12, 0.48, 0.1), scarfMaterial, [0.36, 1.45, 0.02], [1, 1, 1], -0.5);
 const face = new THREE.MeshStandardMaterial({ color: "#413c35", roughness: 1 });
-addMesh(character, new THREE.SphereGeometry(0.045, 5, 4), face, [-0.12, 1.95, -0.31]);
-addMesh(character, new THREE.SphereGeometry(0.045, 5, 4), face, [0.12, 1.95, -0.31]);
+addMesh(character, new THREE.SphereGeometry(0.048, 5, 4), face, [-0.13, 2.02, -0.32]);
+addMesh(character, new THREE.SphereGeometry(0.048, 5, 4), face, [0.13, 2.02, -0.32]);
+character.scale.setScalar(1.08);
 const shadow = new THREE.Mesh(
   new THREE.CircleGeometry(0.64, 16),
   new THREE.MeshBasicMaterial({ color: "#263d36", transparent: true, opacity: 0.22, depthWrite: false }),
@@ -409,6 +722,13 @@ const shadow = new THREE.Mesh(
 shadow.rotation.x = -Math.PI / 2;
 shadow.position.y = 0.06;
 scene.add(shadow);
+const playerHalo = new THREE.Mesh(
+  new THREE.RingGeometry(0.62, 0.77, 32),
+  new THREE.MeshBasicMaterial({ color: "#f1d08e", transparent: true, opacity: 0.64, side: THREE.DoubleSide }),
+);
+playerHalo.rotation.x = -Math.PI / 2;
+playerHalo.position.y = 0.09;
+scene.add(playerHalo);
 
 const spawn = savedProgress.position || { x: -5, z: 11 };
 const position = new THREE.Vector3(spawn.x, terrainHeight(spawn.x, spawn.z), spawn.z);
@@ -510,6 +830,7 @@ function showToast(message) {
   const toast = document.querySelector("#toast");
   toast.textContent = message;
   toast.classList.add("visible");
+  toast.classList.toggle("discovery", message.startsWith("A new wonder:"));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
 }
@@ -732,7 +1053,7 @@ function updateVisitState() {
     if (!visited.has(place.name) && Math.hypot(place.x - position.x, place.z - position.z) < DISCOVERY_RADIUS) {
       visited.add(place.name);
       landmarkButtons.get(place.name).classList.add("is-found");
-      showToast(`Found ${place.name}`);
+      triggerArrival(place);
       discovered = true;
     }
   });
@@ -784,6 +1105,40 @@ window.addEventListener("keydown", (event) => {
 });
 window.addEventListener("keyup", (event) => keys.delete(event.code));
 window.addEventListener("blur", () => keys.clear());
+
+function bindTouchMovement(button, code) {
+  const release = (event) => {
+    keys.delete(code);
+    button.classList.remove("is-held");
+    if (event && button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+  };
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    keys.add(code);
+    button.classList.add("is-held");
+    button.setPointerCapture(event.pointerId);
+  });
+  button.addEventListener("pointerup", release);
+  button.addEventListener("pointercancel", release);
+  button.addEventListener("lostpointercapture", () => release());
+  button.addEventListener("keydown", (event) => {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    event.preventDefault();
+    keys.add(code);
+    button.classList.add("is-held");
+  });
+  button.addEventListener("keyup", (event) => {
+    if (event.code !== "Space" && event.code !== "Enter") return;
+    keys.delete(code);
+    button.classList.remove("is-held");
+  });
+}
+
+document.querySelectorAll(".move-button").forEach((button) => {
+  bindTouchMovement(button, button.dataset.move);
+});
+bindTouchMovement(document.querySelector("#sprint-control"), "ShiftLeft");
+
 renderer.domElement.addEventListener("pointerdown", handlePointerDown);
 renderer.domElement.addEventListener("pointermove", handlePointerMove);
 renderer.domElement.addEventListener("pointerup", handlePointerUp);
@@ -813,11 +1168,17 @@ function animate() {
     saveProgress();
     saveTimer = 0;
   }
-  const walking = keys.size > 0 || target.x !== null;
+  const walking = target.x !== null ||
+    ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]
+      .some((key) => keys.has(key));
   character.position.y = walking ? Math.sin(clock.elapsedTime * 10) * 0.055 : 0;
+  character.rotation.z = walking ? Math.sin(clock.elapsedTime * 8) * 0.025 : 0;
   player.position.set(position.x, position.y, position.z);
   shadow.position.set(position.x, position.y + 0.07, position.z);
   shadow.material.opacity = walking ? 0.16 : 0.22;
+  playerHalo.position.set(position.x, position.y + 0.09, position.z);
+  playerHalo.scale.setScalar(1 + Math.sin(clock.elapsedTime * 2.4) * 0.04);
+  playerHalo.material.opacity = walking ? 0.82 : 0.6;
 
   const lookAt = new THREE.Vector3(position.x, position.y + 1.25, position.z);
   const distance = 10.5;
@@ -830,8 +1191,41 @@ function animate() {
 
   landmarks.forEach((place, index) => {
     place.marker.position.y = terrainHeight(place.x, place.z) + 8.5 + Math.sin(clock.elapsedTime * 1.4 + index) * 0.13;
+    place.arrivalRings.forEach((ring) => {
+      if (!ring.visible) return;
+      ring.userData.age += delta;
+      const progress = ring.userData.age / 1.45;
+      if (progress >= 1) {
+        ring.visible = false;
+        return;
+      }
+      ring.scale.setScalar(0.7 + Math.max(0, progress) * 3.1);
+      ring.material.opacity = Math.max(0, 0.9 * (1 - progress));
+    });
   });
-  destinationRing.rotation.z += delta * 0.9;
+  if (arrivalBurst.visible) {
+    burstAge += delta;
+    for (let index = 0; index < burstCount; index += 1) {
+      const velocity = burstVelocities[index];
+      velocity.y -= delta * 2.5;
+      burstPositions[index * 3] += velocity.x * delta;
+      burstPositions[index * 3 + 1] += velocity.y * delta;
+      burstPositions[index * 3 + 2] += velocity.z * delta;
+    }
+    burstGeometry.attributes.position.needsUpdate = true;
+    arrivalBurst.material.opacity = Math.max(0, 1 - burstAge / 1.2);
+    if (burstAge >= 1.2) arrivalBurst.visible = false;
+  }
+  clouds.forEach((cloud) => {
+    cloud.position.x += cloud.userData.drift * delta;
+    if (cloud.position.x > 62) cloud.position.x = -62;
+  });
+  fireflyBasePositions.forEach((fly, index) => {
+    fireflyPositions[index * 3 + 1] = fly.y + Math.sin(clock.elapsedTime * 1.8 + fly.phase) * 0.34;
+    fireflyPositions[index * 3] = fly.x + Math.sin(clock.elapsedTime * 0.55 + fly.phase) * 0.48;
+  });
+  fireflyGeometry.attributes.position.needsUpdate = true;
+  destinationRing.rotation.y += delta * 0.9;
   updateHud();
   updateMap();
   renderer.render(scene, camera);
