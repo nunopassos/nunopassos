@@ -9,10 +9,10 @@ const EXPLORE_GRID_SIZE = Math.ceil((MAP_RANGE * 2) / EXPLORE_CELL_SIZE);
 const PROGRESS_KEY = "wanderlight-progress-v1";
 const clock = new THREE.Clock();
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#c7d9d4");
-scene.fog = new THREE.Fog("#c7d9d4", 62, 148);
+scene.background = new THREE.Color("#d9d8c4");
+scene.fog = new THREE.Fog("#d9d8c4", 56, 142);
 
-const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 220);
+const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 220);
 const renderer = new THREE.WebGLRenderer({
   canvas: document.querySelector("#world"),
   antialias: true,
@@ -23,10 +23,10 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.08;
 
-scene.add(new THREE.HemisphereLight("#e7f5e9", "#62745d", 2.0));
-const sunlight = new THREE.DirectionalLight("#fff1d2", 3.1);
+scene.add(new THREE.HemisphereLight("#fff1d8", "#586d5a", 1.8));
+const sunlight = new THREE.DirectionalLight("#ffe0a6", 2.85);
 sunlight.position.set(-32, 54, 24);
 sunlight.castShadow = true;
 sunlight.shadow.mapSize.set(2048, 2048);
@@ -126,10 +126,13 @@ function makeTerrain() {
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
   const colors = [];
-  const low = new THREE.Color("#aeb891");
-  const meadow = new THREE.Color("#78936e");
-  const high = new THREE.Color("#a9ad91");
-  const rock = new THREE.Color("#c1bba4");
+  const low = new THREE.Color("#8fa47a");
+  const meadow = new THREE.Color("#718d68");
+  const high = new THREE.Color("#a0a788");
+  const rock = new THREE.Color("#c1b397");
+  const pineZone = new THREE.Color("#5f7c66");
+  const goldenZone = new THREE.Color("#b89461");
+  const glassZone = new THREE.Color("#72a89f");
   for (let i = 0; i < positions.count; i += 1) {
     const x = positions.getX(i);
     const z = positions.getZ(i);
@@ -139,6 +142,15 @@ function makeTerrain() {
     if (y < -0.3) tint.copy(low).lerp(meadow, THREE.MathUtils.smoothstep(y, -2.2, 0.4));
     else if (y < 3.8) tint.copy(meadow).lerp(high, THREE.MathUtils.smoothstep(y, 1.1, 4.3));
     else tint.copy(high).lerp(rock, THREE.MathUtils.smoothstep(y, 4, 8));
+    const forest = (1 - THREE.MathUtils.smoothstep(x, -28, -10)) * 0.52;
+    const golden = THREE.MathUtils.smoothstep(z, 14, 30) *
+      (1 - THREE.MathUtils.smoothstep(z, 35, 48)) *
+      (1 - THREE.MathUtils.smoothstep(Math.abs(x), 12, 31)) * 0.68;
+    const glass = THREE.MathUtils.smoothstep(x, 15, 34) *
+      (1 - THREE.MathUtils.smoothstep(z, 25, 42)) * 0.58;
+    tint.lerp(pineZone, forest);
+    tint.lerp(goldenZone, golden);
+    tint.lerp(glassZone, glass);
     const variation = 0.96 + 0.035 * Math.sin(x * 0.7 + z * 0.19) * Math.cos(z * 0.48);
     tint.multiplyScalar(variation);
     colors.push(tint.r, tint.g, tint.b);
@@ -171,7 +183,7 @@ function addMesh(parent, geometry, material, position, scale = [1, 1, 1], rotati
 function addPath(points) {
   const vertices = [];
   const indices = [];
-  const halfWidth = 0.88;
+  const halfWidth = 0.28;
   let vertex = 0;
   for (let segment = 0; segment < points.length - 1; segment += 1) {
     const [x1, z1] = points[segment];
@@ -202,10 +214,75 @@ function addPath(points) {
   geometry.computeVertexNormals();
   scene.add(new THREE.Mesh(
     geometry,
-    new THREE.MeshStandardMaterial({ color: "#c5b58d", roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: "#aa9369", roughness: 1, side: THREE.DoubleSide }),
   ));
 }
 paths.forEach(addPath);
+
+const worldObstacles = [];
+
+function addCreek() {
+  const points = [[37, -8], [35, -3], [32, 2], [30, 7], [27, 12]];
+  const vertices = [];
+  const indices = [];
+  let vertex = 0;
+  for (let segment = 0; segment < points.length - 1; segment += 1) {
+    const [x1, z1] = points[segment];
+    const [x2, z2] = points[segment + 1];
+    const length = Math.hypot(x2 - x1, z2 - z1);
+    const steps = Math.max(2, Math.ceil(length / 1.1));
+    const nx = -(z2 - z1) / length;
+    const nz = (x2 - x1) / length;
+    for (let step = 0; step <= steps; step += 1) {
+      if (segment > 0 && step === 0) continue;
+      const t = step / steps;
+      const x = THREE.MathUtils.lerp(x1, x2, t);
+      const z = THREE.MathUtils.lerp(z1, z2, t);
+      const width = 0.9 + Math.sin(t * Math.PI) * 0.35;
+      for (const side of [-1, 1]) {
+        const px = x + nx * width * side;
+        const pz = z + nz * width * side;
+        vertices.push(px, terrainHeight(px, pz) + 0.18, pz);
+      }
+      if (vertex > 0) indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
+      vertex += 2;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  scene.add(new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color: "#78bcb0",
+      roughness: 0.22,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+    }),
+  ));
+  for (let index = 0; index < 15; index += 1) {
+    const t = index / 14;
+    const x = THREE.MathUtils.lerp(37, 27, t) + Math.sin(t * Math.PI * 2) * 2.2;
+    const z = THREE.MathUtils.lerp(-8, 12, t);
+    const side = index % 2 === 0 ? -1 : 1;
+    const rockX = x + side * (1.45 + (index % 3) * 0.22);
+    const radius = 0.28 + (index % 4) * 0.08;
+    addMesh(
+      scene,
+      new THREE.DodecahedronGeometry(radius, 0),
+      index % 3 === 0 ? materials.cream : materials.stone,
+      [rockX, terrainHeight(rockX, z) + radius * 0.48, z],
+      [1, 0.7, 1.15],
+      index * 0.63,
+    );
+    worldObstacles.push({ x: rockX, z, radius: radius * 0.8 });
+  }
+}
+
+addCreek();
 
 function addPines() {
   let seed = 79413;
@@ -220,9 +297,10 @@ function addPines() {
     const x = (random() * 2 - 1) * 49;
     const z = (random() * 2 - 1) * 49;
     const closeToPlace = landmarks.some((place) => Math.hypot(x - place.x, z - place.z) < 5.5);
-    const closeToPath = paths.some((path) => path.some(([px, pz]) => Math.hypot(x - px, z - pz) < 2.5));
+    const closeToPath = paths.some((path) => distanceToPath(x, z, path) < 2.4);
     if (closeToPlace || closeToPath || Math.hypot(x + 5, z - 11) < 8) continue;
     const size = 0.68 + random() * 0.72;
+    worldObstacles.push({ x, z, radius: size * 0.42 });
     const y = terrainHeight(x, z);
     const matrix = new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z),
@@ -309,6 +387,7 @@ function addBroadleafGroves() {
     const z = (random() * 2 - 1) * 47;
     if (!isClearOfPlaces(x, z, 5)) continue;
     const size = 0.72 + random() * 0.64;
+    worldObstacles.push({ x, z, radius: size * 0.48 });
     trees.push({ x, z, size, hue: random() });
   }
   const trunks = new THREE.InstancedMesh(
@@ -392,6 +471,34 @@ function addDistantHills() {
 }
 addDistantHills();
 
+function addWorldBoundary() {
+  const stones = [];
+  for (let distance = -45; distance <= 45; distance += 5) {
+    stones.push([distance, -45], [distance, 45], [-45, distance], [45, distance]);
+  }
+  const mesh = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(0.72, 0),
+    new THREE.MeshStandardMaterial({ color: "#b1a98e", roughness: 1, flatShading: true }),
+    stones.length,
+  );
+  const matrix = new THREE.Matrix4();
+  stones.forEach(([x, z], index) => {
+    const height = 0.7 + (index % 4) * 0.13;
+    matrix.compose(
+      new THREE.Vector3(x, terrainHeight(x, z) + height * 0.45, z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), index * 0.73),
+      new THREE.Vector3(0.82 + (index % 3) * 0.12, height, 0.82),
+    );
+    mesh.setMatrixAt(index, matrix);
+    worldObstacles.push({ x, z, radius: 0.58 });
+  });
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  scene.add(mesh);
+}
+addWorldBoundary();
+
 function addMeadowDetails() {
   let seed = 51071;
   const random = () => {
@@ -406,7 +513,7 @@ function addMeadowDetails() {
     if (!isClearOfPlaces(x, z, 3.5)) continue;
     const size = 0.25 + random() * 0.3;
     grass.push({ x, z, size, rotation: random() * Math.PI * 2, hue: random() });
-    if (index % 4 === 0) blossoms.push({ x: x + (random() - 0.5) * 0.5, z: z + (random() - 0.5) * 0.5, size });
+    if (index % 3 === 0) blossoms.push({ x: x + (random() - 0.5) * 0.5, z: z + (random() - 0.5) * 0.5, size });
   }
   const blades = new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.18, 0.68, 4),
@@ -432,18 +539,19 @@ function addMeadowDetails() {
   scene.add(blades);
 
   const flowerMesh = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(0.13, 0),
+    new THREE.DodecahedronGeometry(0.18, 0),
     materials.gold,
     blossoms.length,
   );
   blossoms.forEach((flower, index) => {
     matrix.compose(
-      new THREE.Vector3(flower.x, terrainHeight(flower.x, flower.z) + flower.size * 0.86, flower.z),
+      new THREE.Vector3(flower.x, terrainHeight(flower.x, flower.z) + flower.size * 1.05, flower.z),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), random() * Math.PI * 2),
-      new THREE.Vector3(flower.size, flower.size, flower.size),
+      new THREE.Vector3(flower.size * 1.45, flower.size * 1.25, flower.size * 1.45),
     );
     flowerMesh.setMatrixAt(index, matrix);
-    flowerMesh.setColorAt(index, new THREE.Color().setHSL(0.08 + random() * 0.12, 0.56, 0.7));
+    const hue = [0.09, 0.78, 0.94, 0.53][index % 4] + (random() - 0.5) * 0.025;
+    flowerMesh.setColorAt(index, new THREE.Color().setHSL(hue, 0.62, 0.68));
   });
   flowerMesh.castShadow = false;
   flowerMesh.instanceMatrix.needsUpdate = true;
@@ -688,33 +796,74 @@ const player = new THREE.Group();
 const character = new THREE.Group();
 player.add(character);
 scene.add(player);
-const skin = new THREE.MeshStandardMaterial({ color: "#e8bb91", roughness: 0.9 });
-const outfit = new THREE.MeshStandardMaterial({ color: "#b86f54", roughness: 1, flatShading: true });
+const skin = new THREE.MeshStandardMaterial({ color: "#d99f79", roughness: 0.9, flatShading: true });
+const outfit = new THREE.MeshStandardMaterial({ color: "#bd684a", roughness: 1, flatShading: true });
 const trousers = new THREE.MeshStandardMaterial({ color: "#344b48", roughness: 1, flatShading: true });
 const hatMaterial = new THREE.MeshStandardMaterial({ color: "#e5bd79", roughness: 1, flatShading: true });
 const scarfMaterial = new THREE.MeshStandardMaterial({
-  color: "#f0d48f",
+  color: "#f0ca78",
   roughness: 0.8,
-  emissive: "#6d4823",
-  emissiveIntensity: 0.18,
+  emissive: "#76502b",
+  emissiveIntensity: 0.16,
   flatShading: true,
 });
-const backpackMaterial = new THREE.MeshStandardMaterial({ color: "#6f8b70", roughness: 1, flatShading: true });
-addMesh(character, new THREE.CapsuleGeometry(0.45, 0.76, 3, 7), outfit, [0, 1.18, 0]);
-addMesh(character, new THREE.SphereGeometry(0.37, 10, 7), skin, [0, 1.99, 0]);
-addMesh(character, new THREE.CylinderGeometry(0.46, 0.5, 0.15, 8), hatMaterial, [0, 2.28, 0]);
-addMesh(character, new THREE.ConeGeometry(0.34, 0.53, 7), hatMaterial, [0, 2.56, 0]);
-addMesh(character, new THREE.BoxGeometry(0.13, 0.58, 0.19), trousers, [-0.2, 0.55, 0]);
-addMesh(character, new THREE.BoxGeometry(0.13, 0.58, 0.19), trousers, [0.2, 0.55, 0]);
-addMesh(character, new THREE.BoxGeometry(0.16, 0.57, 0.17), outfit, [-0.52, 1.1, 0]);
-addMesh(character, new THREE.BoxGeometry(0.16, 0.57, 0.17), outfit, [0.52, 1.1, 0]);
-addMesh(character, new THREE.BoxGeometry(0.48, 0.5, 0.3), backpackMaterial, [0, 1.27, 0.36]);
-addMesh(character, new THREE.TorusGeometry(0.4, 0.075, 5, 12), scarfMaterial, [0, 1.63, 0]);
-addMesh(character, new THREE.BoxGeometry(0.12, 0.48, 0.1), scarfMaterial, [0.36, 1.45, 0.02], [1, 1, 1], -0.5);
-const face = new THREE.MeshStandardMaterial({ color: "#413c35", roughness: 1 });
-addMesh(character, new THREE.SphereGeometry(0.048, 5, 4), face, [-0.13, 2.02, -0.32]);
-addMesh(character, new THREE.SphereGeometry(0.048, 5, 4), face, [0.13, 2.02, -0.32]);
-character.scale.setScalar(1.08);
+const backpackMaterial = new THREE.MeshStandardMaterial({ color: "#53776a", roughness: 1, flatShading: true });
+const bootMaterial = new THREE.MeshStandardMaterial({ color: "#423e36", roughness: 1, flatShading: true });
+const darkFace = new THREE.MeshStandardMaterial({ color: "#403c35", roughness: 1 });
+const faceGlow = new THREE.MeshStandardMaterial({
+  color: "#f3d9a1",
+  emissive: "#e4a857",
+  emissiveIntensity: 0.45,
+  roughness: 0.55,
+});
+const bodyRig = new THREE.Group();
+character.add(bodyRig);
+
+addMesh(bodyRig, new THREE.ConeGeometry(0.57, 1.18, 6), backpackMaterial, [0, 1.22, 0.22], [1, 1, 0.72]);
+addMesh(bodyRig, new THREE.CylinderGeometry(0.35, 0.53, 0.94, 6), outfit, [0, 1.31, 0]);
+addMesh(bodyRig, new THREE.BoxGeometry(0.16, 0.52, 0.18), scarfMaterial, [0.32, 1.46, -0.12], [1, 1, 1], -0.52);
+addMesh(bodyRig, new THREE.BoxGeometry(0.1, 0.1, 0.12), hatMaterial, [0.18, 1.18, -0.31]);
+addMesh(bodyRig, new THREE.SphereGeometry(0.35, 8, 6), skin, [0, 2.02, -0.01]);
+addMesh(bodyRig, new THREE.CylinderGeometry(0.56, 0.56, 0.1, 8), hatMaterial, [0, 2.3, -0.01]);
+addMesh(bodyRig, new THREE.CylinderGeometry(0.3, 0.38, 0.38, 6), hatMaterial, [0, 2.52, 0.01]);
+const hatFeather = addMesh(
+  bodyRig,
+  new THREE.ConeGeometry(0.12, 0.72, 5),
+  outfit,
+  [0.32, 2.9, 0.08],
+  [0.8, 1, 0.7],
+  0.1,
+);
+hatFeather.rotation.z = -0.42;
+addMesh(bodyRig, new THREE.SphereGeometry(0.045, 5, 4), darkFace, [-0.12, 2.03, -0.34]);
+addMesh(bodyRig, new THREE.SphereGeometry(0.045, 5, 4), darkFace, [0.12, 2.03, -0.34]);
+addMesh(bodyRig, new THREE.SphereGeometry(0.055, 6, 4), faceGlow, [0, 1.78, -0.39]);
+addMesh(bodyRig, new THREE.DodecahedronGeometry(0.14, 0), faceGlow, [0, 1.72, 0.47]);
+
+const cape = addMesh(bodyRig, new THREE.ConeGeometry(0.55, 0.9, 5), outfit, [0, 0.98, 0.38]);
+cape.rotation.z = Math.PI;
+cape.rotation.x = -0.08;
+
+const legs = [];
+for (const side of [-1, 1]) {
+  const leg = new THREE.Group();
+  leg.position.set(side * 0.2, 0.84, 0);
+  bodyRig.add(leg);
+  addMesh(leg, new THREE.CylinderGeometry(0.14, 0.16, 0.48, 5), trousers, [0, -0.1, 0]);
+  addMesh(leg, new THREE.BoxGeometry(0.28, 0.17, 0.4), bootMaterial, [0, -0.37, -0.09]);
+  legs.push(leg);
+}
+
+const arms = [];
+for (const side of [-1, 1]) {
+  const arm = new THREE.Group();
+  arm.position.set(side * 0.42, 1.63, 0);
+  bodyRig.add(arm);
+  addMesh(arm, new THREE.CylinderGeometry(0.13, 0.15, 0.57, 5), outfit, [0, -0.22, 0]);
+  addMesh(arm, new THREE.DodecahedronGeometry(0.16, 0), skin, [0, -0.51, -0.02]);
+  arms.push(arm);
+}
+character.scale.setScalar(1.03);
 const shadow = new THREE.Mesh(
   new THREE.CircleGeometry(0.64, 16),
   new THREE.MeshBasicMaterial({ color: "#263d36", transparent: true, opacity: 0.22, depthWrite: false }),
@@ -748,6 +897,10 @@ scene.add(destinationRing);
 
 const keys = new Set();
 const target = { x: null, z: null };
+let jumpHeight = 0;
+let jumpVelocity = 0;
+let travelSpeed = 0;
+let desiredFacingYaw = 0;
 let yaw = 0;
 let pitch = 0.32;
 let dragging = false;
@@ -764,6 +917,8 @@ let lastSavedPosition = { x: position.x, z: position.z };
 let saveTimer = 0;
 let lastExploredGridCell = null;
 let ambientAudio;
+const cameraLookTarget = new THREE.Vector3();
+let cameraReady = false;
 
 function saveProgress() {
   try {
@@ -998,6 +1153,7 @@ function updateHud() {
 }
 
 function handleMovement(delta) {
+  travelSpeed = 0;
   let forward = 0;
   let strafe = 0;
   if (keys.has("KeyW") || keys.has("ArrowUp")) forward += 1;
@@ -1012,11 +1168,12 @@ function handleMovement(delta) {
     const length = Math.hypot(forward, strafe);
     forward /= length;
     strafe /= length;
-    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 8.1 : 5.2;
+    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 7.3 : 4.4;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const dx = (strafe * cos - forward * sin) * speed * delta;
     const dz = (-forward * cos - strafe * sin) * speed * delta;
+    travelSpeed = speed;
     movePlayer(dx, dz);
   } else if (target.x !== null) {
     const dx = target.x - position.x;
@@ -1027,24 +1184,38 @@ function handleMovement(delta) {
       target.z = null;
       destinationRing.visible = false;
     } else {
-      const step = Math.min(distance, 4.4 * delta);
+      const step = Math.min(distance, 3.8 * delta);
+      travelSpeed = 3.8;
       movePlayer((dx / distance) * step, (dz / distance) * step);
     }
   }
 }
 
 function movePlayer(dx, dz) {
+  const startX = position.x;
+  const startZ = position.z;
   const collides = (x, z) => obstacleRadii.some(
     (obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius,
+  ) || worldObstacles.some(
+    (obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.34,
   );
   const nextX = THREE.MathUtils.clamp(position.x + dx, -WORLD_LIMIT, WORLD_LIMIT);
   if (!collides(nextX, position.z)) position.x = nextX;
   const nextZ = THREE.MathUtils.clamp(position.z + dz, -WORLD_LIMIT, WORLD_LIMIT);
   if (!collides(position.x, nextZ)) position.z = nextZ;
-  position.y = terrainHeight(position.x, position.z);
-  if (Math.abs(dx) + Math.abs(dz) > 0.0001) {
-    character.rotation.y = Math.atan2(dx, dz);
+  position.y = terrainHeight(position.x, position.z) + jumpHeight;
+  const movedX = position.x - startX;
+  const movedZ = position.z - startZ;
+  const actualDistance = Math.hypot(movedX, movedZ);
+  if (actualDistance > 0.0001) {
+    desiredFacingYaw = Math.atan2(-movedX, -movedZ);
+  } else {
+    travelSpeed = 0;
   }
+}
+
+function startHop() {
+  if (jumpHeight < 0.04 && jumpVelocity <= 0) jumpVelocity = 7.1;
 }
 
 function updateVisitState() {
@@ -1101,6 +1272,7 @@ function handlePointerUp(event) {
 
 window.addEventListener("keydown", (event) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
+  if (event.code === "Space" && !event.repeat) startHop();
   keys.add(event.code);
 });
 window.addEventListener("keyup", (event) => keys.delete(event.code));
@@ -1138,6 +1310,21 @@ document.querySelectorAll(".move-button").forEach((button) => {
   bindTouchMovement(button, button.dataset.move);
 });
 bindTouchMovement(document.querySelector("#sprint-control"), "ShiftLeft");
+const hopControl = document.querySelector("#hop-control");
+hopControl.addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  startHop();
+  hopControl.classList.add("is-held");
+  hopControl.setPointerCapture(event.pointerId);
+});
+const releaseHop = (event) => {
+  hopControl.classList.remove("is-held");
+  if (event && hopControl.hasPointerCapture(event.pointerId)) hopControl.releasePointerCapture(event.pointerId);
+};
+hopControl.addEventListener("pointerup", releaseHop);
+hopControl.addEventListener("pointercancel", releaseHop);
+hopControl.addEventListener("lostpointercapture", () => releaseHop());
+hopControl.addEventListener("click", startHop);
 
 renderer.domElement.addEventListener("pointerdown", handlePointerDown);
 renderer.domElement.addEventListener("pointermove", handlePointerMove);
@@ -1158,6 +1345,12 @@ function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
   handleMovement(delta);
+  if (jumpHeight > 0 || jumpVelocity > 0) {
+    jumpHeight = Math.max(0, jumpHeight + jumpVelocity * delta);
+    jumpVelocity -= 18 * delta;
+    if (jumpHeight === 0) jumpVelocity = 0;
+  }
+  position.y = terrainHeight(position.x, position.z) + jumpHeight;
   revealNearbyMap();
   updateVisitState();
   saveTimer += delta;
@@ -1168,26 +1361,57 @@ function animate() {
     saveProgress();
     saveTimer = 0;
   }
-  const walking = target.x !== null ||
-    ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]
-      .some((key) => keys.has(key));
-  character.position.y = walking ? Math.sin(clock.elapsedTime * 10) * 0.055 : 0;
-  character.rotation.z = walking ? Math.sin(clock.elapsedTime * 8) * 0.025 : 0;
-  player.position.set(position.x, position.y, position.z);
-  shadow.position.set(position.x, position.y + 0.07, position.z);
-  shadow.material.opacity = walking ? 0.16 : 0.22;
-  playerHalo.position.set(position.x, position.y + 0.09, position.z);
+  const moving = travelSpeed > 0.18;
+  const jogging = moving && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+  const facingDelta = Math.atan2(
+    Math.sin(desiredFacingYaw - character.rotation.y),
+    Math.cos(desiredFacingYaw - character.rotation.y),
+  );
+  const turning = !moving && Math.abs(facingDelta) > 0.08;
+  const locomotionState = jumpHeight > 0.08 ? "jump" : jogging ? "jog" : moving ? "walk" : turning ? "turn" : "idle";
+  character.rotation.y += facingDelta * (1 - Math.exp(-delta * (moving ? 10 : 4)));
+  const gait = clock.elapsedTime * (locomotionState === "jog" ? 13 : 8.5);
+  const stride = locomotionState === "jog" ? 0.72 : 0.48;
+  legs.forEach((leg, index) => {
+    const side = index === 0 ? 1 : -1;
+    leg.rotation.x = moving ? Math.sin(gait + (side < 0 ? Math.PI : 0)) * stride : 0;
+  });
+  arms.forEach((arm, index) => {
+    const side = index === 0 ? 1 : -1;
+    arm.rotation.x = moving ? Math.sin(gait + (side < 0 ? Math.PI : 0) + Math.PI) * stride * 0.72 : 0;
+    arm.rotation.z = locomotionState === "turn" ? Math.sign(facingDelta) * 0.1 : 0;
+  });
+  bodyRig.position.y = moving
+    ? Math.abs(Math.sin(gait * 0.5)) * (jogging ? 0.09 : 0.045)
+    : Math.sin(clock.elapsedTime * 1.7) * 0.018;
+  bodyRig.rotation.z = moving ? Math.sin(gait) * 0.025 : 0;
+  bodyRig.rotation.x = locomotionState === "jump" ? -0.07 : jogging ? -0.035 : 0;
+  character.position.y = jumpHeight;
+  player.position.set(position.x, terrainHeight(position.x, position.z), position.z);
+  shadow.position.set(position.x, terrainHeight(position.x, position.z) + 0.07, position.z);
+  shadow.scale.setScalar(1 + jumpHeight * 0.1);
+  shadow.material.opacity = jumpHeight > 0.05 ? 0.12 : moving ? 0.16 : 0.22;
+  playerHalo.position.set(position.x, terrainHeight(position.x, position.z) + 0.09, position.z);
   playerHalo.scale.setScalar(1 + Math.sin(clock.elapsedTime * 2.4) * 0.04);
-  playerHalo.material.opacity = walking ? 0.82 : 0.6;
+  playerHalo.material.opacity = moving ? 0.76 : 0.58;
 
-  const lookAt = new THREE.Vector3(position.x, position.y + 1.25, position.z);
-  const distance = 10.5;
-  camera.position.set(
+  const lookAt = new THREE.Vector3(position.x, position.y + 1.42, position.z);
+  const distance = 9.2;
+  const desiredCamera = new THREE.Vector3(
     lookAt.x + Math.sin(yaw) * Math.cos(pitch) * distance,
-    lookAt.y + Math.sin(pitch) * distance + 1.2,
+    lookAt.y + Math.sin(pitch) * distance + 0.75,
     lookAt.z + Math.cos(yaw) * Math.cos(pitch) * distance,
   );
-  camera.lookAt(lookAt);
+  if (!cameraReady) {
+    camera.position.copy(desiredCamera);
+    cameraLookTarget.copy(lookAt);
+    cameraReady = true;
+  } else {
+    camera.position.lerp(desiredCamera, 1 - Math.exp(-delta * 5.5));
+    cameraLookTarget.lerp(lookAt, 1 - Math.exp(-delta * 7.5));
+  }
+  camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + 1.35);
+  camera.lookAt(cameraLookTarget);
 
   landmarks.forEach((place, index) => {
     place.marker.position.y = terrainHeight(place.x, place.z) + 8.5 + Math.sin(clock.elapsedTime * 1.4 + index) * 0.13;
@@ -1224,6 +1448,7 @@ function animate() {
     fireflyPositions[index * 3 + 1] = fly.y + Math.sin(clock.elapsedTime * 1.8 + fly.phase) * 0.34;
     fireflyPositions[index * 3] = fly.x + Math.sin(clock.elapsedTime * 0.55 + fly.phase) * 0.48;
   });
+  fireflies.material.opacity = 0.58 + (Math.sin(clock.elapsedTime * 2.3) + 1) * 0.16;
   fireflyGeometry.attributes.position.needsUpdate = true;
   destinationRing.rotation.y += delta * 0.9;
   updateHud();
