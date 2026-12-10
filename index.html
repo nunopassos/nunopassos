@@ -19,13 +19,46 @@
           <span>WANDERLIGHT</span>
         </a>
         <span class="topbar-note"><i aria-hidden="true"></i> A little world for the long way around</span>
-        <span id="place-readout" class="place-readout">THE MEADOW</span>
+        <div class="topbar-actions">
+          <span id="place-readout" class="place-readout">THE MEADOW</span>
+          <button id="sound-toggle" class="topbar-button" type="button" aria-label="Toggle locally generated ambient sound" aria-pressed="false">SOUND OFF</button>
+          <button id="customize-toggle" class="topbar-button" type="button" aria-controls="customize-panel" aria-expanded="false">YOU</button>
+        </div>
       </header>
+
+      <aside id="customize-panel" class="customize-panel" aria-label="Your wanderer" hidden>
+        <div class="eyebrow">MAKE YOURSELF AT HOME</div>
+        <h2>Your little story</h2>
+        <label for="identity-name">A name, if you like</label>
+        <input id="identity-name" type="text" maxlength="16" autocomplete="off" placeholder="Wanderer" />
+        <fieldset>
+          <legend>Choose a color to wander in</legend>
+          <div class="palette-row">
+            <button type="button" data-palette="fern" aria-label="Fern green" aria-pressed="false" style="--swatch:#527c70"></button>
+            <button type="button" data-palette="blue" aria-label="River blue" aria-pressed="false" style="--swatch:#6b7896"></button>
+            <button type="button" data-palette="rose" aria-label="Dusk rose" aria-pressed="false" style="--swatch:#a17776"></button>
+            <button type="button" data-palette="moss" aria-label="Moss gold" aria-pressed="false" style="--swatch:#89935b"></button>
+          </div>
+        </fieldset>
+        <label for="identity-mood">Your kind of wandering</label>
+        <select id="identity-mood">
+          <option value="long-way">Taking the long way</option>
+          <option value="bird-friend">Following the birds</option>
+          <option value="river-listener">Listening to the river</option>
+        </select>
+        <p id="identity-note" class="identity-note">Let the long way be its own reward.</p>
+        <input id="identity-palette" type="hidden" value="fern" />
+        <div class="customize-footer">
+          <span id="wanderer-label">Your wanderer</span>
+          <button id="undo-trace" type="button" disabled>Undo last trace</button>
+        </div>
+      </aside>
 
       <aside class="guide-panel" aria-label="Wanderlight field notes">
         <div class="panel-kicker"><span aria-hidden="true">✦</span> A QUIET PLACE TO BE</div>
         <h1>Take the<br /><em>long way home.</em></h1>
-        <p>Follow the river, find the old village, or wander where the flowers grow. Nothing to finish here.</p>
+        <p>Follow the river, find the old village, or take the longer path through orchard and meadow. Nothing to finish here.</p>
+        <div class="weather-readout"><i aria-hidden="true"></i><span id="weather-readout">A LITTLE BREEZE · DAYLIGHT</span></div>
         <div class="nearby-place">
           <span class="place-mark" aria-hidden="true">⌖</span>
           <div>
@@ -36,7 +69,7 @@
         </div>
         <div class="field-footer">
           <span class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-          <span>Wander · <kbd>Shift</kbd> stroll · <kbd>E</kbd> leave a keepsake · pinch / scroll to zoom</span>
+          <span>Wander · <kbd>Shift</kbd> stroll · <kbd>E</kbd> leave a small trace · pinch / scroll to zoom</span>
         </div>
       </aside>
 
@@ -66,7 +99,7 @@
           <button type="button" data-move="right" aria-label="Move right">→</button>
         </div>
         <button id="wander-button" class="wander-button" type="button" aria-label="Hold to stroll faster">WANDER</button>
-        <button id="interact-button" class="interact-button" type="button" aria-label="Leave a keepsake">E</button>
+        <button id="interact-button" class="interact-button" type="button" aria-label="Leave a small trace">E</button>
       </section>
       <div class="loading-screen" id="loading"><span>✳</span> Gathering the light...</div>
     </main>
