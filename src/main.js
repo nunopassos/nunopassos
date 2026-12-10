@@ -178,7 +178,7 @@ const landmarks = [
 function loadProgress() {
   try {
     const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
-    if (!saved || saved.version !== 1) return { visited: [], explored: [], position: null };
+    if (!saved || saved.version !== 1) return { visited: [], explored: [], moments: [], position: null };
     const validNames = new Set(landmarks.map((place) => place.name));
     const visited = Array.isArray(saved.visited)
       ? saved.visited.filter((name) => validNames.has(name))
@@ -194,16 +194,26 @@ function loadProgress() {
           z: THREE.MathUtils.clamp(saved.position.z, -WORLD_LIMIT, WORLD_LIMIT),
         }
       : null;
-    return { visited, explored, position };
+    const moments = Array.isArray(saved.moments)
+      ? saved.moments
+          .filter((moment) => moment && Number.isFinite(moment.x) && Number.isFinite(moment.z))
+          .slice(-48)
+          .map((moment) => ({
+            x: THREE.MathUtils.clamp(moment.x, -WORLD_LIMIT, WORLD_LIMIT),
+            z: THREE.MathUtils.clamp(moment.z, -WORLD_LIMIT, WORLD_LIMIT),
+          }))
+      : [];
+    return { visited, explored, moments, position };
   } catch (error) {
     console.warn("Wanderlight progress could not be loaded.", error);
-    return { visited: [], explored: [], position: null };
+    return { visited: [], explored: [], moments: [], position: null };
   }
 }
 
 const savedProgress = loadProgress();
 const visited = new Set(savedProgress.visited);
 const exploredCells = new Set(savedProgress.explored);
+const moments = [...savedProgress.moments];
 
 const paths = [
   [[-5, 11], [-12, 7], [-22, 4], [-32, 0]],
@@ -305,6 +315,44 @@ function addMesh(parent, geometry, material, position, scale = [1, 1, 1], rotati
   parent.add(mesh);
   return mesh;
 }
+
+const memoryTraces = new THREE.Group();
+scene.add(memoryTraces);
+const memoryTraceVisuals = [];
+function addMemoryTrace(x, z) {
+  const trace = new THREE.Group();
+  trace.position.set(x, terrainHeight(x, z) + 0.06, z);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.34, 0.035, 5, 20),
+    new THREE.MeshBasicMaterial({ color: "#eacb8c", transparent: true, opacity: 0.48 }),
+  );
+  ring.rotation.x = Math.PI / 2;
+  trace.add(ring);
+  const petalMaterial = new THREE.MeshBasicMaterial({ color: "#f0d7a1" });
+  for (let index = 0; index < 4; index += 1) {
+    const angle = (index / 4) * Math.PI * 2;
+    const petal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), petalMaterial);
+    petal.position.set(Math.cos(angle) * 0.18, 0.09, Math.sin(angle) * 0.18);
+    petal.scale.set(1, 0.45, 1);
+    trace.add(petal);
+  }
+  memoryTraces.add(trace);
+  memoryTraceVisuals.push(trace);
+}
+function removeOldestMemoryTrace() {
+  const trace = memoryTraceVisuals.shift();
+  if (!trace) return;
+  memoryTraces.remove(trace);
+  const geometries = new Set();
+  const materials = new Set();
+  trace.traverse((object) => {
+    if (object.geometry) geometries.add(object.geometry);
+    if (object.material) materials.add(object.material);
+  });
+  geometries.forEach((geometry) => geometry.dispose());
+  materials.forEach((material) => material.dispose());
+}
+moments.forEach(({ x, z }) => addMemoryTrace(x, z));
 
 function addPath(points) {
   const curve = new THREE.CatmullRomCurve3(
@@ -1332,53 +1380,14 @@ function buildLandmark(place) {
 }
 landmarks.forEach(buildLandmark);
 
-const burstCount = 44;
-const burstPositions = new Float32Array(burstCount * 3);
-const burstColors = new Float32Array(burstCount * 3);
-const burstGeometry = new THREE.BufferGeometry();
-burstGeometry.setAttribute("position", new THREE.BufferAttribute(burstPositions, 3));
-burstGeometry.setAttribute("color", new THREE.BufferAttribute(burstColors, 3));
-const arrivalBurst = new THREE.Points(
-  burstGeometry,
-  new THREE.PointsMaterial({
-    size: 0.25,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.95,
-    depthWrite: false,
-    sizeAttenuation: true,
-  }),
-);
-arrivalBurst.visible = false;
-arrivalBurst.frustumCulled = false;
-scene.add(arrivalBurst);
-const burstVelocities = Array.from({ length: burstCount }, () => new THREE.Vector3());
-let burstAge = 0;
-
 function triggerArrival(place) {
   place.arrivalRings.forEach((ring, index) => {
     ring.visible = true;
     ring.scale.setScalar(0.7 + index * 0.28);
-    ring.material.opacity = 0.9 - index * 0.16;
+    ring.material.opacity = 0.48 - index * 0.08;
     ring.userData.age = -index * 0.12;
   });
-  arrivalBurst.position.set(place.x, terrainHeight(place.x, place.z) + 1.5, place.z);
-  const gold = new THREE.Color("#ffdfa1");
-  const mint = new THREE.Color("#a8d7ba");
-  for (let index = 0; index < burstCount; index += 1) {
-    const angle = (index / burstCount) * Math.PI * 2 + Math.random() * 0.2;
-    const speed = 1.1 + Math.random() * 2.2;
-    burstVelocities[index].set(Math.cos(angle) * speed, 1 + Math.random() * 2.6, Math.sin(angle) * speed);
-    const color = index % 4 === 0 ? mint : gold;
-    burstColors.set([color.r, color.g, color.b], index * 3);
-    burstPositions.set([0, 0, 0], index * 3);
-  }
-  burstGeometry.attributes.color.needsUpdate = true;
-  burstGeometry.attributes.position.needsUpdate = true;
-  arrivalBurst.material.opacity = 0.95;
-  arrivalBurst.visible = true;
-  burstAge = 0;
-  showToast(`A new wonder: ${place.name}`);
+  showToast(`${place.name} · remembered in your atlas`);
 }
 
 function makeMarker(place) {
@@ -1510,6 +1519,7 @@ scene.add(destinationRing);
 
 const keys = new Set();
 const target = { x: null, z: null };
+let resting = false;
 let jumpHeight = 0;
 let jumpVelocity = 0;
 let travelSpeed = 0;
@@ -1537,6 +1547,7 @@ const mapContext = minimap.getContext("2d");
 const mapCard = document.querySelector(".map-card");
 const atlasToggle = document.querySelector("#atlas-toggle");
 const waypointClear = document.querySelector("#clear-waypoint");
+const restToggle = document.querySelector("#rest-toggle");
 let lastSavedPosition = { x: position.x, z: position.z };
 let saveTimer = 0;
 let lastExploredGridCell = null;
@@ -1552,6 +1563,7 @@ function saveProgress() {
       version: 1,
       visited: [...visited],
       explored: [...exploredCells],
+      moments: moments.slice(-48),
       position: { x: position.x, z: position.z },
     }));
     lastSavedPosition = { x: position.x, z: position.z };
@@ -1585,16 +1597,14 @@ function revealNearbyMap() {
 
 function makeLandmarkList() {
   const list = document.querySelector("#landmark-list");
-  landmarks.forEach((place, index) => {
+  landmarks.forEach((place) => {
     const button = document.createElement("button");
     button.className = "landmark-button";
     button.type = "button";
-    button.innerHTML = `<span class="landmark-icon" style="--place-color:${place.color}">${place.icon}</span><span class="landmark-copy"><strong>${visited.has(place.name) ? place.name : "Uncharted wonder"}</strong><small>${visited.has(place.name) ? place.subtitle : "Keep wandering to uncover it"}</small></span><span class="landmark-arrow" aria-hidden="true">↗</span>`;
-    button.disabled = !visited.has(place.name);
+    button.innerHTML = `<span class="landmark-icon" style="--place-color:${place.color}">${place.icon}</span><span class="landmark-copy"><strong>${place.name}</strong><small>${place.subtitle}</small></span><span class="landmark-arrow" aria-hidden="true">↗</span>`;
     button.addEventListener("click", () => setDestination(place.x, place.z));
     list.append(button);
     landmarkButtons.set(place.name, button);
-    place.index = index + 1;
   });
 }
 makeLandmarkList();
@@ -1608,19 +1618,52 @@ guideToggle.addEventListener("click", () => {
 });
 
 function setDestination(x, z) {
+  resting = false;
+  updateRestToggle();
   target.x = THREE.MathUtils.clamp(x, -WORLD_LIMIT, WORLD_LIMIT);
   target.z = THREE.MathUtils.clamp(z, -WORLD_LIMIT, WORLD_LIMIT);
   destinationRing.position.set(target.x, terrainHeight(target.x, target.z) + 0.12, target.z);
   destinationRing.visible = true;
   waypointClear.hidden = false;
-  showToast("Your next little adventure awaits");
+  showToast("A quiet route is marked on your atlas");
 }
+
+function updateRestToggle() {
+  restToggle.setAttribute("aria-pressed", String(resting));
+  restToggle.textContent = resting ? "WANDER ON · E" : "REST HERE · E";
+}
+
+function toggleRest() {
+  resting = !resting;
+  if (resting) {
+    target.x = null;
+    target.z = null;
+    destinationRing.visible = false;
+    waypointClear.hidden = true;
+    movementVelocity.set(0, 0);
+    travelSpeed = 0;
+    if (!moments.some((moment) => Math.hypot(moment.x - position.x, moment.z - position.z) < 3.5)) {
+      if (moments.length >= 48) {
+        moments.shift();
+        removeOldestMemoryTrace();
+      }
+      moments.push({ x: position.x, z: position.z });
+      addMemoryTrace(position.x, position.z);
+      saveProgress();
+    }
+    showToast("A small moment stays in your atlas");
+  } else {
+    showToast("The path is yours again");
+  }
+  updateRestToggle();
+}
+restToggle.addEventListener("click", toggleRest);
+updateRestToggle();
 
 function showToast(message) {
   const toast = document.querySelector("#toast");
   toast.textContent = message;
   toast.classList.add("visible");
-  toast.classList.toggle("discovery", message.startsWith("A new wonder:"));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
 }
@@ -1713,13 +1756,6 @@ function mapPixelToWorld(x, y) {
   };
 }
 
-function isMapCellExplored(x, z) {
-  if (x < -MAP_RANGE || x >= MAP_RANGE || z < -MAP_RANGE || z >= MAP_RANGE) return false;
-  const gridX = Math.floor((x + MAP_RANGE) / EXPLORE_CELL_SIZE);
-  const gridZ = Math.floor((z + MAP_RANGE) / EXPLORE_CELL_SIZE);
-  return exploredCells.has(gridZ * EXPLORE_GRID_SIZE + gridX);
-}
-
 function updateMap() {
   const size = minimap.width;
   const center = size / 2;
@@ -1791,9 +1827,9 @@ function updateMap() {
   mapContext.stroke();
 
   const cell = EXPLORE_CELL_SIZE * scale + 0.7;
-  mapContext.fillStyle = "rgba(34, 51, 45, .94)";
+  mapContext.fillStyle = "rgba(73, 111, 77, .12)";
   for (let index = 0; index < EXPLORE_GRID_SIZE ** 2; index += 1) {
-    if (exploredCells.has(index)) continue;
+    if (!exploredCells.has(index)) continue;
     const gridX = index % EXPLORE_GRID_SIZE;
     const gridZ = Math.floor(index / EXPLORE_GRID_SIZE);
     const point = pixel(-MAP_RANGE + gridX * EXPLORE_CELL_SIZE, -MAP_RANGE + gridZ * EXPLORE_CELL_SIZE);
@@ -1801,18 +1837,19 @@ function updateMap() {
     mapContext.fillRect(point.x, point.y, cell, cell);
   }
 
-  landmarks.filter((place) => visited.has(place.name)).forEach((place) => {
+  landmarks.forEach((place) => {
     const point = pixel(place.x, place.z);
     mapContext.save();
     mapContext.translate(point.x, point.y);
     mapContext.rotate(Math.PI / 4);
+    mapContext.globalAlpha = visited.has(place.name) ? 1 : 0.58;
     mapContext.fillStyle = place.color;
-    mapContext.fillRect(-4.5, -4.5, 9, 9);
+    mapContext.fillRect(-4, -4, 8, 8);
     mapContext.strokeStyle = "#fff9e8";
     mapContext.lineWidth = 1.6;
-    mapContext.strokeRect(-4.5, -4.5, 9, 9);
+    mapContext.strokeRect(-4, -4, 8, 8);
     mapContext.restore();
-    if (mapCard.classList.contains("is-expanded")) {
+    if (visited.has(place.name) && mapCard.classList.contains("is-expanded")) {
       mapContext.font = "600 10px Avenir, sans-serif";
       mapContext.textBaseline = "middle";
       mapContext.fillStyle = "#344c3e";
@@ -1856,6 +1893,7 @@ function updateMap() {
   mapContext.restore();
   mapContext.restore();
 }
+updateMap();
 
 function changeMapZoom(amount) {
   mapZoom = THREE.MathUtils.clamp(mapZoom + amount, 1, 3);
@@ -1892,8 +1930,7 @@ minimap.addEventListener("click", (event) => {
     ((event.clientX - bounds.left) / bounds.width) * minimap.width,
     ((event.clientY - bounds.top) / bounds.height) * minimap.height,
   );
-  if (Math.abs(point.x) > WORLD_LIMIT || Math.abs(point.z) > WORLD_LIMIT || !isMapCellExplored(point.x, point.z)) {
-    showToast("Walk a little closer to chart that part of the world");
+  if (Math.abs(point.x) > WORLD_LIMIT || Math.abs(point.z) > WORLD_LIMIT) {
     return;
   }
   setDestination(point.x, point.z);
@@ -1914,25 +1951,24 @@ function updateHud() {
     .sort((a, b) => a.distance - b.distance)[0];
   document.querySelector("#coordinates").textContent =
     `${Math.round(position.x).toString().padStart(2, "0")} · ${Math.round(position.z).toString().padStart(2, "0")}`;
-  document.querySelector("#nearest-name").textContent =
-    visited.has(nearest.place.name) ? nearest.place.name : "A hidden wonder";
+  document.querySelector("#nearest-name").textContent = nearest.place.name;
   document.querySelector("#nearest-distance").textContent =
-    visited.has(nearest.place.name) && nearest.distance < 2.5
-      ? "You made it. Take a moment."
-      : `${Math.round(nearest.distance)} steps ${visited.has(nearest.place.name) ? "away" : "to discover"}`;
-  document.querySelector("#found-count").textContent = `${visited.size} / ${landmarks.length}`;
+    nearest.distance < 2.5
+      ? "Take your time here"
+      : nearest.distance < 12
+        ? "A little way along"
+        : "Somewhere beyond the trees";
   landmarks.forEach((place) => {
     const distance = Math.hypot(place.x - position.x, place.z - position.z);
     const button = landmarkButtons.get(place.name);
-    button.classList.toggle("is-near", distance < DISCOVERY_RADIUS && !visited.has(place.name));
-    button.classList.toggle("is-found", visited.has(place.name));
-    button.disabled = !visited.has(place.name);
-    button.querySelector("strong").textContent = visited.has(place.name) ? place.name : "Uncharted wonder";
+    button.classList.toggle("is-near", distance < DISCOVERY_RADIUS);
+    button.classList.toggle("is-remembered", visited.has(place.name));
     button.querySelector("small").textContent =
-      visited.has(place.name) ? place.subtitle : "Keep wandering to uncover it";
+      visited.has(place.name) ? `Remembered · ${place.subtitle}` : place.subtitle;
     place.marker.visible = visited.has(place.name) || distance < 10;
   });
 }
+updateHud();
 
 function handleMovement(delta) {
   let forward = 0;
@@ -1941,6 +1977,10 @@ function handleMovement(delta) {
   if (keys.has("KeyS") || keys.has("ArrowDown")) forward -= 1;
   if (keys.has("KeyD") || keys.has("ArrowRight")) strafe += 1;
   if (keys.has("KeyA") || keys.has("ArrowLeft")) strafe -= 1;
+  if (resting && (forward || strafe)) {
+    resting = false;
+    updateRestToggle();
+  }
 
   const desiredVelocity = new THREE.Vector2();
   if (forward || strafe) {
@@ -2005,6 +2045,10 @@ function movePlayer(dx, dz) {
 }
 
 function startHop() {
+  if (resting) {
+    resting = false;
+    updateRestToggle();
+  }
   if (jumpHeight < 0.04 && jumpVelocity <= 0) jumpVelocity = 7.1;
 }
 
@@ -2013,7 +2057,7 @@ function updateVisitState() {
   landmarks.forEach((place) => {
     if (!visited.has(place.name) && Math.hypot(place.x - position.x, place.z - position.z) < DISCOVERY_RADIUS) {
       visited.add(place.name);
-      landmarkButtons.get(place.name).classList.add("is-found");
+      landmarkButtons.get(place.name).classList.add("is-remembered");
       triggerArrival(place);
       discovered = true;
     }
@@ -2109,6 +2153,11 @@ function handlePointerUp(event) {
 window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLElement && event.target.closest("select, input, textarea")) return;
   lastInteractionTime = performance.now();
+  if (event.code === "KeyE" && !event.repeat) {
+    toggleRest();
+    event.preventDefault();
+    return;
+  }
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
   if (event.code === "Space" && !event.repeat) startHop();
   keys.add(event.code);
@@ -2231,7 +2280,7 @@ function isInteractiveFrame(now) {
   const movementInput = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
     .some((code) => keys.has(code));
   return dragging || movementInput || target.x !== null || jumpHeight > 0.04 ||
-    arrivalBurst.visible || now - lastInteractionTime < 3500;
+    now - lastInteractionTime < 3500;
 }
 
 function updateAdaptiveQuality(delta, interactive) {
@@ -2353,34 +2402,38 @@ function animate(timestamp) {
     saveProgress();
     saveTimer = 0;
   }
-  const moving = travelSpeed > 0.18;
+  const moving = !resting && travelSpeed > 0.18;
   const jogging = moving && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
   const facingDelta = Math.atan2(
     Math.sin(desiredFacingYaw - character.rotation.y),
     Math.cos(desiredFacingYaw - character.rotation.y),
   );
   const turning = !moving && Math.abs(facingDelta) > 0.08;
-  const locomotionState = jumpHeight > 0.08 ? "jump" : jogging ? "jog" : moving ? "walk" : turning ? "turn" : "idle";
+  const locomotionState = resting ? "rest" : jumpHeight > 0.08 ? "jump" : jogging ? "jog" : moving ? "walk" : turning ? "turn" : "idle";
   character.rotation.y += facingDelta * (1 - Math.exp(-delta * (moving ? 10 : 4)));
   const gait = elapsedTime * (locomotionState === "jog" ? 13 : 8.5);
   const stride = (locomotionState === "jog" ? 0.72 : 0.48) *
     THREE.MathUtils.clamp(travelSpeed / (jogging ? 7.3 : 4.4), 0, 1);
   legs.forEach((leg, index) => {
     const side = index === 0 ? 1 : -1;
-    leg.rotation.x = moving ? Math.sin(gait + (side < 0 ? Math.PI : 0)) * stride : 0;
+    leg.rotation.x = resting ? 1.08 + (side < 0 ? -0.12 : 0.12) :
+      moving ? Math.sin(gait + (side < 0 ? Math.PI : 0)) * stride : 0;
   });
   arms.forEach((arm, index) => {
     const side = index === 0 ? 1 : -1;
-    arm.rotation.x = moving ? Math.sin(gait + (side < 0 ? Math.PI : 0) + Math.PI) * stride * 0.72 : 0;
+    arm.rotation.x = resting ? -0.34 :
+      moving ? Math.sin(gait + (side < 0 ? Math.PI : 0) + Math.PI) * stride * 0.72 : 0;
     arm.rotation.z = locomotionState === "turn" ? Math.sign(facingDelta) * 0.1 : 0;
   });
-  bodyRig.position.y = moving
+  bodyRig.position.y = resting
+    ? -0.2 + Math.sin(elapsedTime * 1.1) * 0.008
+    : moving
     ? Math.abs(Math.sin(gait * 0.5)) * (jogging ? 0.09 : 0.045) *
       THREE.MathUtils.clamp(travelSpeed / (jogging ? 7.3 : 4.4), 0, 1)
     : Math.sin(elapsedTime * 1.7) * 0.018;
   bodyRig.rotation.z = moving ? Math.sin(gait) * 0.025 : 0;
-  bodyRig.rotation.x = locomotionState === "jump" ? -0.07 : jogging ? -0.035 : 0;
-  character.position.y = jumpHeight;
+  bodyRig.rotation.x = resting ? 0.1 : locomotionState === "jump" ? -0.07 : jogging ? -0.035 : 0;
+  character.position.y = jumpHeight + (resting ? -0.2 : 0);
   player.position.set(position.x, groundHeight, position.z);
   shadow.position.set(position.x, groundHeight + 0.07, position.z);
   shadow.scale.setScalar(1 + jumpHeight * 0.1);
@@ -2444,22 +2497,9 @@ function animate(timestamp) {
           return;
         }
         ring.scale.setScalar(0.7 + Math.max(0, progress) * 3.1);
-        ring.material.opacity = Math.max(0, 0.9 * (1 - progress));
+        ring.material.opacity = Math.max(0, 0.48 * (1 - progress));
       });
     });
-    if (arrivalBurst.visible) {
-      burstAge += effectsDelta;
-      for (let index = 0; index < burstCount; index += 1) {
-        const velocity = burstVelocities[index];
-        velocity.y -= effectsDelta * 2.5;
-        burstPositions[index * 3] += velocity.x * effectsDelta;
-        burstPositions[index * 3 + 1] += velocity.y * effectsDelta;
-        burstPositions[index * 3 + 2] += velocity.z * effectsDelta;
-      }
-      burstGeometry.attributes.position.needsUpdate = true;
-      arrivalBurst.material.opacity = Math.max(0, 1 - burstAge / 1.2);
-      if (burstAge >= 1.2) arrivalBurst.visible = false;
-    }
     clouds.forEach((cloud) => {
       cloud.position.x += cloud.userData.drift * effectsDelta;
       if (cloud.position.x > 62) cloud.position.x = -62;

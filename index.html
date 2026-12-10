@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Wander through a hand-built low-poly landscape in Wanderlight."
+      content="Wander through a hand-built landscape in Wanderlight, a little world to inhabit."
     />
     <meta name="theme-color" content="#172623" />
-    <title>Wanderlight — a little world to explore</title>
+    <title>Wanderlight — a little world to inhabit</title>
   </head>
   <body>
     <main id="app">
@@ -51,23 +51,24 @@
         </label>
       </section>
 
-      <aside class="guide-panel" aria-label="Explorer guide">
+      <aside class="guide-panel" aria-label="Wanderlight field notes">
         <div class="panel-kicker"><span class="sparkle">✦</span> NOTES FROM THE TRAIL</div>
         <h1>A little<br /><em>elsewhere.</em></h1>
-        <p class="intro">Follow the lanterns through a living pocket-world. Take your time; the best bits are just off the path.</p>
+        <p class="intro">Follow the river, wander beneath the trees, or leave the path whenever the view calls. Nothing to finish here.</p>
 
         <div class="current-stop">
           <span class="stop-icon" aria-hidden="true">⌖</span>
           <div>
-            <span class="eyebrow">NEAREST WONDER</span>
-            <strong id="nearest-name">A hidden wonder</strong>
-            <span id="nearest-distance" class="distance">Keep wandering to find one</span>
+            <span class="eyebrow">NEARBY PLACE</span>
+            <strong id="nearest-name">Lantern path</strong>
+            <span id="nearest-distance" class="distance">Take the long way around</span>
           </div>
         </div>
 
+        <button id="rest-toggle" class="rest-toggle" type="button" aria-pressed="false">REST HERE · E</button>
+
         <div class="landmark-heading">
-          <span class="eyebrow">PLACES TO FIND</span>
-          <span id="found-count" class="found-count">0 / 8</span>
+          <span class="eyebrow">PLACES IN THE VALLEY</span>
           <button id="guide-toggle" class="guide-toggle" type="button" aria-expanded="false" aria-controls="landmark-list">PLACES +</button>
         </div>
         <nav id="landmark-list" class="landmark-list" aria-label="Landmarks"></nav>
@@ -76,7 +77,7 @@
           <div class="key-cluster" aria-hidden="true">
             <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
           </div>
-          <span>WASD to wander · Shift to run<br />Space to hop · drag or scroll to look</span>
+          <span>WASD to wander · Shift to jog<br />E to rest · Space to hop · drag or scroll to look</span>
         </div>
       </aside>
 
@@ -88,14 +89,14 @@
           </div>
           <button id="atlas-toggle" class="map-expand" type="button" aria-expanded="false" aria-controls="minimap">EXPAND</button>
         </div>
-        <canvas id="minimap" width="512" height="512" aria-label="Interactive map. Click an explored area to set a waypoint."></canvas>
+        <canvas id="minimap" width="512" height="512" aria-label="Field atlas showing paths, river, places, and your position. Click anywhere to mark a gentle route."></canvas>
         <div class="map-actions" aria-label="Map controls">
           <button id="map-zoom-out" type="button" aria-label="Zoom map out">−</button>
           <button id="map-center" type="button" aria-label="Center map on you">CENTER</button>
           <button id="clear-waypoint" type="button" aria-label="Clear waypoint" hidden>CLEAR</button>
           <button id="map-zoom-in" type="button" aria-label="Zoom map in">+</button>
         </div>
-        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> FOUND <span class="map-waypoint-dot"></span> WAYPOINT</div>
+        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> PLACES <span class="map-waypoint-dot"></span> ROUTE</div>
       </section>
 
       <div class="camera-controls" role="group" aria-label="Camera controls">
@@ -104,7 +105,7 @@
         <button id="camera-reset" type="button" aria-label="Reset camera behind you" title="Reset view">↺</button>
       </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
-      <div class="bottom-hint"><span class="mouse-icon" aria-hidden="true"></span> CLICK TO WANDER <span class="hint-divider">·</span> DRAG TO LOOK <span class="hint-divider">·</span> SCROLL TO ZOOM</div>
+      <div class="bottom-hint"><span class="mouse-icon" aria-hidden="true"></span> WASD TO WANDER <span class="hint-divider">·</span> DRAG TO LOOK <span class="hint-divider">·</span> SCROLL TO ZOOM</div>
       <section class="touch-controls" aria-label="Touch movement controls">
         <div class="touch-pad" role="group" aria-label="Move around">
           <button type="button" class="move-button move-up" data-move="KeyW" aria-label="Move forward">↑</button>
