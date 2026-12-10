@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Wander through a hand-built low-poly landscape in Wanderlight."
+    />
+    <meta name="theme-color" content="#172623" />
+    <title>Wanderlight — a little world to explore</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="world" aria-label="Three-dimensional world to explore"></canvas>
+
+      <header class="topbar">
+        <a class="wordmark" href="./" aria-label="Wanderlight home">
+          <span class="wordmark-mark" aria-hidden="true">✳</span>
+          <span>WANDERLIGHT</span>
+        </a>
+        <div class="topbar-note"><span class="live-dot"></span> A quiet place, all yours</div>
+        <div class="coordinates" aria-live="polite">
+          <span class="eyebrow">YOUR POSITION</span>
+          <span id="coordinates">00 · 00</span>
+        </div>
+      </header>
+
+      <aside class="guide-panel" aria-label="Explorer guide">
+        <div class="panel-kicker"><span class="sparkle">✦</span> YOUR LITTLE ATLAS</div>
+        <h1>Take the<br /><em>long way.</em></h1>
+        <p class="intro">No quests to rush. Just a small world waiting for your footsteps.</p>
+
+        <div class="current-stop">
+          <span class="stop-icon" aria-hidden="true">⌖</span>
+          <div>
+            <span class="eyebrow">NEAREST WONDER</span>
+            <strong id="nearest-name">Fernwake Camp</strong>
+            <span id="nearest-distance" class="distance">A good place to begin</span>
+          </div>
+        </div>
+
+        <div class="landmark-heading">
+          <span class="eyebrow">PLACES TO FIND</span>
+          <span id="found-count" class="found-count">0 / 6</span>
+        </div>
+        <nav id="landmark-list" class="landmark-list" aria-label="Landmarks"></nav>
+
+        <div class="control-hint">
+          <div class="key-cluster" aria-hidden="true">
+            <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
+          </div>
+          <span>Wander around<br />or drag to look</span>
+        </div>
+      </aside>
+
+      <section class="map-card" aria-label="World overview map">
+        <div class="map-heading">
+          <span class="eyebrow">THE WHOLE WORLD</span>
+          <span class="map-compass" aria-hidden="true">N <i>↑</i></span>
+        </div>
+        <canvas id="minimap" width="240" height="240" aria-label="Map showing your position and landmarks"></canvas>
+        <div class="map-foot"><span class="map-player-dot"></span> YOU <span class="map-landmark-dot"></span> PLACES</div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <div class="bottom-hint"><span class="mouse-icon" aria-hidden="true"></span> CLICK TO WANDER <span class="hint-divider">·</span> DRAG TO LOOK</div>
+      <div class="loading-screen" id="loading">
+        <span class="loading-mark">✳</span>
+        <span>Gathering the light...</span>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

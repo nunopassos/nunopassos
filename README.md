@@ -9,3 +9,19 @@ Product explorer.
 ## Make a first contribution
 
 Browse [my repositories](https://github.com/nunopassos?tab=repositories). Found something useful? Open an issue or submit a pull request in that repository.
+
+## Wanderlight
+
+This repository also contains **Wanderlight**, a small Three.js world to explore.
+
+```sh
+npm install
+npm run dev
+```
+
+Create a production build with `npm run build`. The Vite configuration uses
+relative asset paths, so the static app can be deployed from a GitHub Pages
+project subpath. The Pages workflow builds and deploys changes pushed to `main`.
+
+Use **WASD** or the arrow keys to walk, **Shift** to jog, drag to look around,
+and click the ground or a place in the atlas to wander there.
