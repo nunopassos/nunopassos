@@ -13,8 +13,45 @@ const lowPowerDevice =
   (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
   window.matchMedia("(pointer: coarse)").matches;
 let lowQuality = lowPowerDevice;
+let qualityLevel = lowPowerDevice ? 2 : 0;
+let forcedLowQuality = false;
+let displayRefreshRate = 60;
+let targetFrameRate = lowPowerDevice ? 30 : 60;
+let frameTimeAverage = 1000 / targetFrameRate;
+let qualityPressureTime = 0;
+let qualityRecoveryTime = 0;
+let qualityProbeTime = 0;
+let lastInteractionTime = performance.now();
+const adaptiveInstances = [];
 let elapsedTime = 0;
-const FRAME_INTERVAL = 1000 / 30;
+
+function beginGpuFrameTimer() {
+  if (!gpuTimerExtension || pendingGpuTimerQueries.length >= 4) return null;
+  const query = renderingContext.createQuery();
+  renderingContext.beginQuery(gpuTimerExtension.TIME_ELAPSED_EXT, query);
+  return query;
+}
+
+function endGpuFrameTimer(query) {
+  if (!query) return;
+  renderingContext.endQuery(gpuTimerExtension.TIME_ELAPSED_EXT);
+  pendingGpuTimerQueries.push(query);
+}
+
+function readGpuFrameTime() {
+  if (!gpuTimerExtension) return 0;
+  const disjoint = renderingContext.getParameter(gpuTimerExtension.GPU_DISJOINT_EXT);
+  let latestFrameTime = 0;
+  for (let index = pendingGpuTimerQueries.length - 1; index >= 0; index -= 1) {
+    const query = pendingGpuTimerQueries[index];
+    if (!renderingContext.getQueryParameter(query, renderingContext.QUERY_RESULT_AVAILABLE)) continue;
+    const elapsedNanoseconds = renderingContext.getQueryParameter(query, renderingContext.QUERY_RESULT);
+    if (!disjoint) latestFrameTime = Math.max(latestFrameTime, elapsedNanoseconds / 1e6);
+    renderingContext.deleteQuery(query);
+    pendingGpuTimerQueries.splice(index, 1);
+  }
+  return latestFrameTime;
+}
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#d9d8c4");
 scene.fog = new THREE.Fog("#d9d8c4", 56, 142);
@@ -22,10 +59,13 @@ scene.fog = new THREE.Fog("#d9d8c4", 56, 142);
 const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 220);
 const renderer = new THREE.WebGLRenderer({
   canvas: document.querySelector("#world"),
-  antialias: true,
-  powerPreference: "low-power",
+  antialias: !lowPowerDevice,
+  powerPreference: lowPowerDevice ? "low-power" : "high-performance",
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowQuality ? 1 : 1.5));
+const renderingContext = renderer.getContext();
+const gpuTimerExtension = renderingContext.getExtension("EXT_disjoint_timer_query_webgl2");
+const pendingGpuTimerQueries = [];
 renderer.shadowMap.enabled = !lowQuality;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
@@ -46,6 +86,54 @@ sunlight.shadow.camera.top = 72;
 sunlight.shadow.camera.bottom = -72;
 sunlight.shadow.normalBias = 0.035;
 scene.add(sunlight);
+
+const skyUniforms = {
+  horizonColor: { value: new THREE.Color("#d9d8c4") },
+  zenithColor: { value: new THREE.Color("#a8c0c5") },
+  sunDirection: { value: new THREE.Vector3(-0.4, 0.8, 0.3).normalize() },
+  sunColor: { value: new THREE.Color("#ffd39a") },
+};
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(180, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: skyUniforms,
+    vertexShader: `
+      varying vec3 vWorldDirection;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldDirection = normalize(worldPosition.xyz - cameraPosition);
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 horizonColor;
+      uniform vec3 zenithColor;
+      uniform vec3 sunDirection;
+      uniform vec3 sunColor;
+      varying vec3 vWorldDirection;
+      void main() {
+        vec3 direction = normalize(vWorldDirection);
+        float height = smoothstep(-0.08, 0.82, direction.y);
+        float sun = max(dot(direction, normalize(sunDirection)), 0.0);
+        vec3 color = mix(horizonColor, zenithColor, height);
+        color += sunColor * (pow(sun, 180.0) * 2.4 + pow(sun, 12.0) * 0.2);
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  }),
+);
+sky.frustumCulled = false;
+sky.renderOrder = -1;
+scene.add(sky);
+
+function registerAdaptiveInstances(mesh, mediumDensity = 0.75, lowDensity = 0.5) {
+  adaptiveInstances.push({ mesh, fullCount: mesh.count, mediumDensity, lowDensity });
+  return mesh;
+}
 
 const materials = {
   wood: new THREE.MeshStandardMaterial({ color: "#795c42", roughness: 1 }),
@@ -179,7 +267,15 @@ function makeTerrain() {
     tint.lerp(pineZone, forest);
     tint.lerp(goldenZone, golden);
     tint.lerp(glassZone, glass);
-    const variation = 0.96 + 0.035 * Math.sin(x * 0.7 + z * 0.19) * Math.cos(z * 0.48);
+    const slope =
+      Math.abs(terrainHeight(x + 0.35, z) - terrainHeight(x - 0.35, z)) +
+      Math.abs(terrainHeight(x, z + 0.35) - terrainHeight(x, z - 0.35));
+    const exposedRock = THREE.MathUtils.smoothstep(y, 2.8, 8.5) *
+      THREE.MathUtils.smoothstep(slope, 0.3, 1.5) * 0.54;
+    tint.lerp(rock, exposedRock);
+    const variation = 0.95 +
+      0.035 * Math.sin(x * 0.7 + z * 0.19) * Math.cos(z * 0.48) +
+      0.018 * Math.sin(x * 0.24 - z * 0.17);
     tint.multiplyScalar(variation);
     colors.push(tint.r, tint.g, tint.b);
   }
@@ -258,7 +354,9 @@ function addRiver() {
     0.42,
   );
   const samples = 150;
+  const crossSections = [-1, -0.5, 0, 0.5, 1];
   const vertices = [];
+  const colors = [];
   const indices = [];
   for (let index = 0; index <= samples; index += 1) {
     const t = index / samples;
@@ -267,31 +365,59 @@ function addRiver() {
     const halfWidth = 1.48 + Math.sin(t * Math.PI) * 0.48 + Math.sin(t * 27) * 0.12;
     const nx = -tangent.z;
     const nz = tangent.x;
-    for (const side of [-1, 1]) {
+    for (const side of crossSections) {
       const x = point.x + nx * halfWidth * side;
       const z = point.z + nz * halfWidth * side;
       vertices.push(x, terrainHeight(x, z) + 0.11, z);
+      const shore = Math.abs(side);
+      const color = new THREE.Color("#438d8a").lerp("#a5d7c8", shore * shore * 0.82);
+      colors.push(color.r, color.g, color.b);
     }
     if (index > 0) {
-      const vertex = index * 2;
-      indices.push(vertex - 2, vertex, vertex - 1, vertex - 1, vertex, vertex + 1);
+      for (let side = 0; side < crossSections.length - 1; side += 1) {
+        const previous = (index - 1) * crossSections.length + side;
+        const current = index * crossSections.length + side;
+        indices.push(previous, current, previous + 1, previous + 1, current, current + 1);
+      }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const water = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      color: "#75bcb7",
-      roughness: 0.24,
-      metalness: 0.08,
-      transparent: true,
-      opacity: 0.91,
-      side: THREE.DoubleSide,
-    }),
-  );
+  const waterMaterial = new THREE.MeshStandardMaterial({
+    color: "#ffffff",
+    vertexColors: true,
+    roughness: 0.2,
+    metalness: 0.14,
+    transparent: true,
+    opacity: 0.94,
+    side: THREE.DoubleSide,
+  });
+  waterMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.uFlowTime = { value: 0 };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vRiverPosition;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRiverPosition = position.xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uFlowTime;\nvarying vec2 vRiverPosition;")
+      .replace(
+        "#include <output_fragment>",
+        `
+          float facing = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+          float fresnel = pow(clamp(facing, 0.0, 1.0), 2.2);
+          float rippleA = sin(vRiverPosition.x * 2.7 + vRiverPosition.y * 1.4 + uFlowTime * 0.8);
+          float rippleB = sin(vRiverPosition.y * 3.2 - vRiverPosition.x * 1.1 - uFlowTime * 0.55);
+          float glint = smoothstep(0.72, 0.98, rippleA * rippleB);
+          outgoingLight = mix(outgoingLight, vec3(0.48, 0.76, 0.7), fresnel * 0.3);
+          outgoingLight += vec3(0.14, 0.19, 0.15) * glint * 0.22;
+          #include <output_fragment>
+        `,
+      );
+    waterMaterial.userData.shader = shader;
+  };
+  const water = new THREE.Mesh(geometry, waterMaterial);
   water.userData.basePositions = Float32Array.from(vertices);
   water.name = "winding river";
   scene.add(water);
@@ -317,11 +443,11 @@ function addRiver() {
       reeds.push({ x, z, size: 0.65 + random() * 0.65, angle: random() * Math.PI * 2 });
     }
   }
-  const reedMesh = new THREE.InstancedMesh(
+  const reedMesh = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.13, 0.78, 4),
     new THREE.MeshStandardMaterial({ color: "#87996b", roughness: 1, flatShading: true }),
     reeds.length,
-  );
+  ), 0.72, 0.48);
   const matrix = new THREE.Matrix4();
   reeds.forEach((reed, index) => {
     matrix.compose(
@@ -413,21 +539,21 @@ function addPines() {
       new THREE.Vector3(size * 0.72, size * 0.72, size * 0.72),
     ));
   }
-  const trunkMesh = new THREE.InstancedMesh(
+  const trunkMesh = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.13, 0.21, 1.8, 5),
     materials.wood,
     trunks.length,
-  );
-  const crownMesh = new THREE.InstancedMesh(
+  ), 0.78, 0.56);
+  const crownMesh = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.93, 2.05, 6),
     materials.leaf,
     crowns.length,
-  );
-  const upperMesh = new THREE.InstancedMesh(
+  ), 0.78, 0.56);
+  const upperMesh = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.68, 1.65, 6),
     materials.leaf,
     secondCrowns.length,
-  );
+  ), 0.78, 0.56);
   trunkMesh.castShadow = true;
   crownMesh.castShadow = true;
   upperMesh.castShadow = true;
@@ -487,21 +613,21 @@ function addBroadleafGroves() {
     worldObstacles.push({ x, z, radius: size * 0.48 });
     trees.push({ x, z, size, hue: random() });
   }
-  const trunks = new THREE.InstancedMesh(
+  const trunks = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.13, 0.2, 1.45, 5),
     materials.wood,
     trees.length,
-  );
-  const crowns = new THREE.InstancedMesh(
+  ), 0.78, 0.56);
+  const crowns = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(1, 1),
     materials.leaf,
     trees.length,
-  );
-  const upperCrowns = new THREE.InstancedMesh(
+  ), 0.78, 0.56);
+  const upperCrowns = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.72, 1),
     materials.leaf,
     trees.length,
-  );
+  ), 0.78, 0.56);
   const matrix = new THREE.Matrix4();
   trees.forEach((tree, index) => {
     const y = terrainHeight(tree.x, tree.z);
@@ -538,16 +664,16 @@ function addBroadleafGroves() {
   scene.add(trunks, crowns, upperCrowns);
 
   const fernCount = 250;
-  const ferns = new THREE.InstancedMesh(
+  const ferns = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.14, 0.72, 4),
     new THREE.MeshStandardMaterial({ color: "#69845d", roughness: 1, flatShading: true }),
     fernCount * 3,
-  );
-  const mushrooms = new THREE.InstancedMesh(
+  ), 0.65, 0.4);
+  const mushrooms = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(0.15, 0),
     new THREE.MeshStandardMaterial({ color: "#d8b27e", roughness: 0.9, flatShading: true }),
     70,
-  );
+  ), 0.75, 0.5);
   for (let index = 0; index < fernCount; index += 1) {
     const grove = groveCenters[Math.floor(random() * groveCenters.length)];
     const x = grove[0] + (random() * 2 - 1) * 11;
@@ -662,11 +788,11 @@ function addMeadowDetails() {
     grass.push({ x, z, size, rotation: random() * Math.PI * 2, hue: random() });
     if (index % 3 === 0) blossoms.push({ x: x + (random() - 0.5) * 0.5, z: z + (random() - 0.5) * 0.5, size });
   }
-  const blades = new THREE.InstancedMesh(
+  const blades = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.18, 0.68, 4),
     materials.leaf,
     grass.length,
-  );
+  ), 0.72, 0.48);
   const matrix = new THREE.Matrix4();
   const quaternion = new THREE.Quaternion();
   grass.forEach((detail, index) => {
@@ -685,11 +811,11 @@ function addMeadowDetails() {
   if (blades.instanceColor) blades.instanceColor.needsUpdate = true;
   scene.add(blades);
 
-  const flowerMesh = new THREE.InstancedMesh(
+  const flowerMesh = registerAdaptiveInstances(new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(0.18, 0),
     materials.gold,
     blossoms.length,
-  );
+  ), 0.78, 0.55);
   blossoms.forEach((flower, index) => {
     matrix.compose(
       new THREE.Vector3(flower.x, terrainHeight(flower.x, flower.z) + flower.size * 1.05, flower.z),
@@ -751,6 +877,9 @@ const daySkyStops = [
   { at: 1, color: "#16243b" },
 ].map((stop) => ({ ...stop, color: new THREE.Color(stop.color) }));
 const skyColor = new THREE.Color();
+const daytimeZenith = new THREE.Color("#83aebc");
+const nightZenith = new THREE.Color("#1a2945");
+const rainZenith = new THREE.Color("#71869a");
 const mistTint = new THREE.Color("#aebbb4");
 const rainTint = new THREE.Color("#697c88");
 const weatherSelect = document.querySelector("#weather-select");
@@ -853,6 +982,11 @@ function updateWorldEnvironment(delta) {
   skyColor.lerp(weatherTint, weatherBlend);
   scene.background.copy(skyColor);
   scene.fog.color.copy(skyColor);
+  skyUniforms.horizonColor.value.copy(skyColor);
+  skyUniforms.zenithColor.value.copy(daytimeZenith).lerp(nightZenith, 1 - daylight);
+  if (currentWeather === "rain") skyUniforms.zenithColor.value.lerp(rainZenith, 0.7);
+  skyUniforms.sunDirection.value.copy(sunlight.position).normalize();
+  skyUniforms.sunColor.value.copy(sunlight.color).multiplyScalar(0.65 + daylight * 0.8);
   scene.fog.near = currentWeather === "mist" ? 10 : currentWeather === "rain" ? 36 : 56;
   scene.fog.far = currentWeather === "mist" ? 72 : currentWeather === "rain" ? 112 : 142;
   sunlight.position.set(Math.cos(sunAngle) * 55, sunHeight * 64, 24);
@@ -870,16 +1004,22 @@ function updateWorldEnvironment(delta) {
   const waterPositions = river.geometry.attributes.position;
   const basePositions = river.userData.basePositions;
   for (let index = 0; index < waterPositions.count; index += 1) {
+    const x = basePositions[index * 3];
+    const z = basePositions[index * 3 + 2];
     waterPositions.setY(
       index,
-      basePositions[index * 3 + 1] + Math.sin(elapsedTime * 1.7 + index * 0.17) * 0.035,
+      basePositions[index * 3 + 1] +
+        Math.sin(elapsedTime * 1.7 + x * 0.35 + z * 0.22) * 0.022 +
+        Math.sin(elapsedTime * 1.13 + z * 0.48 - x * 0.16) * 0.012,
     );
   }
   waterPositions.needsUpdate = true;
+  const riverShader = river.material.userData.shader;
+  if (riverShader) riverShader.uniforms.uFlowTime.value = elapsedTime;
 
   rain.visible = currentWeather === "rain";
   if (rain.visible) {
-    const activeRainCount = lowQuality ? Math.ceil(rainCount * 0.4) : rainCount;
+    const activeRainCount = Math.ceil(rainCount * qualityPresets[qualityLevel].rain);
     for (let index = 0; index < activeRainCount; index += 1) {
       const drop = rainDrops[index];
       const fall = (elapsedTime * 15 + drop.phase) % 12;
@@ -929,19 +1069,47 @@ const fireflies = new THREE.Points(
 );
 scene.add(fireflies);
 
-function setQualityMode(enabled) {
-  lowQuality = enabled;
-  qualityToggle.setAttribute("aria-pressed", String(lowQuality));
-  qualityToggle.textContent = `LOW · ${lowQuality ? "ON" : "OFF"}`;
-  qualityToggle.title = "Toggle low-power rendering mode";
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowQuality ? 1 : 1.5));
+const qualityPresets = [
+  { pixelRatio: 1.65, shadowSize: 1024, rain: 1, fireflies: 1 },
+  { pixelRatio: 1.2, shadowSize: 768, rain: 0.7, fireflies: 0.76 },
+  { pixelRatio: 0.75, shadowSize: 0, rain: 0.42, fireflies: 0.5 },
+];
+const qualityNames = ["HIGH", "BALANCED", "LOW"];
+
+function applyQualityLevel(level) {
+  qualityLevel = level;
+  const preset = qualityPresets[level];
+  lowQuality = level === 2;
+  const devicePixelRatio = window.devicePixelRatio || 1;
+  const pixelRatioCap = level === 2 && devicePixelRatio >= 2
+    ? 0.85
+    : preset.pixelRatio;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
   resize();
-  renderer.shadowMap.enabled = !lowQuality;
+  renderer.shadowMap.enabled = preset.shadowSize > 0;
   renderer.shadowMap.needsUpdate = true;
-  sunlight.castShadow = !lowQuality;
-  sunlight.shadow.mapSize.set(lowQuality ? 512 : 1024, lowQuality ? 512 : 1024);
-  rainGeometry.setDrawRange(0, (lowQuality ? Math.ceil(rainCount * 0.4) : rainCount) * 2);
-  fireflyGeometry.setDrawRange(0, lowQuality ? Math.ceil(fireflyCount * 0.55) : fireflyCount);
+  sunlight.castShadow = preset.shadowSize > 0;
+  sunlight.shadow.mapSize.set(preset.shadowSize || 512, preset.shadowSize || 512);
+  if (sunlight.shadow.map) {
+    sunlight.shadow.map.dispose();
+    sunlight.shadow.map = null;
+  }
+  adaptiveInstances.forEach(({ mesh, fullCount, mediumDensity, lowDensity }) => {
+    const density = level === 0 ? 1 : level === 1 ? mediumDensity : lowDensity;
+    mesh.count = Math.max(1, Math.floor(fullCount * density));
+  });
+  rainGeometry.setDrawRange(0, Math.ceil(rainCount * preset.rain) * 2);
+  fireflyGeometry.setDrawRange(0, Math.ceil(fireflyCount * preset.fireflies));
+  qualityToggle.setAttribute("aria-pressed", String(forcedLowQuality));
+  qualityToggle.textContent = forcedLowQuality ? "LOW · ON" : `AUTO · ${qualityNames[level]}`;
+  qualityToggle.title = forcedLowQuality
+    ? "Low-power mode is on. Toggle to return to adaptive quality."
+    : `Adaptive quality: ${qualityNames[level].toLowerCase()}. Display: ${displayRefreshRate} Hz. Toggle for low-power mode.`;
+}
+
+function setQualityMode(enabled, manual = true) {
+  if (manual) forcedLowQuality = enabled;
+  applyQualityLevel(forcedLowQuality ? 2 : enabled ? 2 : 0);
 }
 
 function createLantern(parent, x, y, z) {
@@ -1622,6 +1790,7 @@ function updateVisitState() {
 
 function handlePointerDown(event) {
   if (event.button !== 0) return;
+  lastInteractionTime = performance.now();
   dragging = true;
   movedPointer = false;
   lastPointer = { x: event.clientX, y: event.clientY };
@@ -1635,6 +1804,7 @@ function handlePointerMove(event) {
   const dy = event.clientY - lastPointer.y;
   if (Math.hypot(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y) > 5) movedPointer = true;
   if (movedPointer) {
+    lastInteractionTime = performance.now();
     yaw -= dx * 0.005;
     pitch = THREE.MathUtils.clamp(pitch - dy * 0.004, -0.12, 0.82);
   }
@@ -1643,6 +1813,7 @@ function handlePointerMove(event) {
 
 function handlePointerUp(event) {
   if (!dragging) return;
+  lastInteractionTime = performance.now();
   dragging = false;
   if (renderer.domElement.hasPointerCapture(event.pointerId)) {
     renderer.domElement.releasePointerCapture(event.pointerId);
@@ -1661,11 +1832,15 @@ function handlePointerUp(event) {
 
 window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLElement && event.target.closest("select, input, textarea")) return;
+  lastInteractionTime = performance.now();
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code)) event.preventDefault();
   if (event.code === "Space" && !event.repeat) startHop();
   keys.add(event.code);
 });
-window.addEventListener("keyup", (event) => keys.delete(event.code));
+window.addEventListener("keyup", (event) => {
+  lastInteractionTime = performance.now();
+  keys.delete(event.code);
+});
 window.addEventListener("blur", () => keys.clear());
 
 function bindTouchMovement(button, code) {
@@ -1676,6 +1851,7 @@ function bindTouchMovement(button, code) {
   };
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
+    lastInteractionTime = performance.now();
     keys.add(code);
     button.classList.add("is-held");
     button.setPointerCapture(event.pointerId);
@@ -1686,11 +1862,13 @@ function bindTouchMovement(button, code) {
   button.addEventListener("keydown", (event) => {
     if (event.code !== "Space" && event.code !== "Enter") return;
     event.preventDefault();
+    lastInteractionTime = performance.now();
     keys.add(code);
     button.classList.add("is-held");
   });
   button.addEventListener("keyup", (event) => {
     if (event.code !== "Space" && event.code !== "Enter") return;
+    lastInteractionTime = performance.now();
     keys.delete(code);
     button.classList.remove("is-held");
   });
@@ -1703,6 +1881,7 @@ bindTouchMovement(document.querySelector("#sprint-control"), "ShiftLeft");
 const hopControl = document.querySelector("#hop-control");
 hopControl.addEventListener("pointerdown", (event) => {
   event.preventDefault();
+  lastInteractionTime = performance.now();
   startHop();
   hopControl.classList.add("is-held");
   hopControl.setPointerCapture(event.pointerId);
@@ -1738,6 +1917,47 @@ let effectsTimer = 0;
 let hudTimer = 0;
 let shadowTimer = 0;
 let canvasVisible = true;
+let refreshCalibrationStarted = false;
+let refreshCalibrated = false;
+
+function isInteractiveFrame(now) {
+  const movementInput = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
+    .some((code) => keys.has(code));
+  return dragging || movementInput || target.x !== null || jumpHeight > 0.04 ||
+    arrivalBurst.visible || now - lastInteractionTime < 3500;
+}
+
+function updateAdaptiveQuality(delta, interactive) {
+  if (forcedLowQuality) return;
+  if (qualityLevel === 2 && interactive) qualityProbeTime += delta;
+  else qualityProbeTime = 0;
+  const frameBudget = 1000 / targetFrameRate;
+  if (frameTimeAverage > frameBudget * 1.08) qualityPressureTime += delta;
+  else qualityPressureTime = 0;
+  if (qualityPressureTime >= 1.8 && qualityLevel < 2) {
+    applyQualityLevel(qualityLevel + 1);
+    qualityPressureTime = 0;
+    qualityRecoveryTime = 0;
+    return;
+  }
+  if (!interactive) {
+    qualityRecoveryTime = 0;
+    return;
+  }
+  if (qualityLevel > 0 && frameTimeAverage < (1000 / 60) * 1.14) {
+    qualityRecoveryTime += delta;
+  } else {
+    qualityRecoveryTime = 0;
+  }
+  if (qualityRecoveryTime >= 6) {
+    applyQualityLevel(qualityLevel - 1);
+    qualityPressureTime = 0;
+    qualityRecoveryTime = 0;
+    qualityProbeTime = 0;
+  } else if (qualityLevel === 2 && frameTimeAverage > frameBudget * 1.08) {
+    qualityProbeTime = 0;
+  }
+}
 
 function scheduleFrame() {
   if (frameHandle !== null || document.hidden || !canvasVisible) return;
@@ -1752,17 +1972,54 @@ function stopRendering() {
   lastFrameTimestamp = 0;
 }
 
+function calibrateDisplayRefreshRate() {
+  if (refreshCalibrationStarted || refreshCalibrated || document.hidden || !canvasVisible) return;
+  refreshCalibrationStarted = true;
+  const intervals = [];
+  let previous = null;
+  const sample = () => {
+    if (document.hidden || !canvasVisible) {
+      refreshCalibrationStarted = false;
+      return;
+    }
+    const now = performance.now();
+    if (previous !== null) intervals.push(now - previous);
+    previous = now;
+    if (intervals.length < 24) {
+      requestAnimationFrame(sample);
+      return;
+    }
+    intervals.sort((a, b) => a - b);
+    const median = intervals[Math.floor(intervals.length / 2)];
+    displayRefreshRate = THREE.MathUtils.clamp(Math.round((1000 / median) / 5) * 5, 30, 60);
+    refreshCalibrationStarted = false;
+    refreshCalibrated = true;
+    applyQualityLevel(qualityLevel);
+    scheduleFrame();
+    document.querySelector("#loading").classList.add("is-gone");
+    showToast("Your little world is ready");
+  };
+  requestAnimationFrame(sample);
+}
+
 function animate(timestamp) {
   frameHandle = null;
   if (document.hidden || !canvasVisible) return;
-  if (lastFrameTimestamp && timestamp - lastFrameTimestamp < FRAME_INTERVAL - 1) {
+  const interactive = isInteractiveFrame(timestamp);
+  const qualityProbe = qualityLevel === 2 && !forcedLowQuality && interactive && qualityProbeTime >= 8;
+  const requestedRate = interactive ? displayRefreshRate : Math.min(displayRefreshRate, 30);
+  targetFrameRate = qualityLevel === 2 && !qualityProbe
+    ? 30
+    : Math.max(30, Math.min(60, requestedRate));
+  const frameInterval = 1000 / targetFrameRate;
+  if (lastFrameTimestamp && timestamp - lastFrameTimestamp < frameInterval - 1) {
     scheduleFrame();
     return;
   }
-  const delta = lastFrameTimestamp
-    ? Math.min((timestamp - lastFrameTimestamp) / 1000, 0.05)
-    : FRAME_INTERVAL / 1000;
+  const frameDuration = lastFrameTimestamp ? timestamp - lastFrameTimestamp : frameInterval;
+  const delta = Math.min(frameDuration / 1000, 0.05);
   lastFrameTimestamp = timestamp;
+  const frameStarted = performance.now();
   elapsedTime += delta;
   environmentTimer += delta;
   effectsTimer += delta;
@@ -1875,7 +2132,7 @@ function animate(timestamp) {
       cloud.position.x += cloud.userData.drift * effectsDelta;
       if (cloud.position.x > 62) cloud.position.x = -62;
     });
-    const activeFireflies = lowQuality ? Math.ceil(fireflyCount * 0.55) : fireflyCount;
+    const activeFireflies = Math.ceil(fireflyCount * qualityPresets[qualityLevel].fireflies);
     for (let index = 0; index < activeFireflies; index += 1) {
       const fly = fireflyBasePositions[index];
       fireflyPositions[index * 3 + 1] = fly.y + Math.sin(elapsedTime * 1.8 + fly.phase) * 0.34;
@@ -1894,12 +2151,19 @@ function animate(timestamp) {
     shadowTimer = 0;
     renderer.shadowMap.needsUpdate = true;
   }
+  const gpuFrameTime = readGpuFrameTime();
+  const gpuQuery = beginGpuFrameTimer();
   renderer.render(scene, camera);
+  endGpuFrameTimer(gpuQuery);
+  const frameWorkTime = performance.now() - frameStarted;
+  frameTimeAverage = frameTimeAverage * 0.88 +
+    Math.max(frameDuration, frameWorkTime, gpuFrameTime) * 0.12;
+  updateAdaptiveQuality(delta, interactive);
   scheduleFrame();
 }
 
-qualityToggle.addEventListener("click", () => setQualityMode(!lowQuality));
-setQualityMode(lowQuality);
+qualityToggle.addEventListener("click", () => setQualityMode(!forcedLowQuality));
+applyQualityLevel(qualityLevel);
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -1907,17 +2171,19 @@ document.addEventListener("visibilitychange", () => {
     saveProgress();
     stopRendering();
   } else {
-    scheduleFrame();
+    if (refreshCalibrated) scheduleFrame();
+    else calibrateDisplayRefreshRate();
   }
 });
 
 const canvasVisibilityObserver = new IntersectionObserver(([entry]) => {
   canvasVisible = entry.isIntersecting && entry.intersectionRatio > 0;
-  if (canvasVisible) scheduleFrame();
+  if (canvasVisible) {
+    if (refreshCalibrated) scheduleFrame();
+    else calibrateDisplayRefreshRate();
+  }
   else stopRendering();
 });
 canvasVisibilityObserver.observe(renderer.domElement);
-scheduleFrame();
+calibrateDisplayRefreshRate();
 window.addEventListener("pagehide", saveProgress);
-document.querySelector("#loading").classList.add("is-gone");
-showToast("Your little world is ready");
