@@ -59,7 +59,7 @@ button { -webkit-tap-highlight-color: transparent; }
   color: rgba(247, 243, 232, .8);
   font-size: 12px;
 }
-.audio-toggle {
+.audio-toggle, .quality-toggle {
   margin-left: auto;
   padding: 9px 12px;
   color: #e8d8b8;
@@ -72,8 +72,11 @@ button { -webkit-tap-highlight-color: transparent; }
   letter-spacing: .12em;
   transition: background .2s, border-color .2s, color .2s;
 }
-.audio-toggle:hover, .audio-toggle:focus-visible { background: rgba(247, 243, 232, .15); border-color: rgba(247, 243, 232, .38); outline: 2px solid rgba(240, 199, 126, .4); outline-offset: 2px; }
+.quality-toggle { margin-left: auto; padding: 9px 10px; font-size: 8px; }
+.audio-toggle { margin-left: 7px; }
+.audio-toggle:hover, .audio-toggle:focus-visible, .quality-toggle:hover, .quality-toggle:focus-visible { background: rgba(247, 243, 232, .15); border-color: rgba(247, 243, 232, .38); outline: 2px solid rgba(240, 199, 126, .4); outline-offset: 2px; }
 .audio-toggle[aria-pressed="true"] { color: #f0c77e; border-color: rgba(240, 199, 126, .48); }
+.quality-toggle[aria-pressed="true"] { color: #f0c77e; border-color: rgba(240, 199, 126, .48); }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #a7c7a2; box-shadow: 0 0 12px #a7c7a2; }
 .coordinates { display: grid; gap: 4px; margin-left: 22px; text-align: right; font-size: 13px; letter-spacing: .08em; }
 .eyebrow { color: #a3b3a5; font-size: 9px; font-weight: 700; letter-spacing: .17em; }
@@ -228,7 +231,8 @@ h1 em { color: #e8c58f; font-weight: 500; }
   .wordmark { gap: 7px; font-size: 11px; }
   .wordmark-mark { font-size: 18px; }
   .topbar-note { max-width: 148px; margin-left: 12px; font-size: 8px; line-height: 1.35; }
-  .audio-toggle { margin-left: auto; padding: 8px 10px; font-size: 8px; }
+  .audio-toggle { margin-left: 7px; padding: 8px 9px; font-size: 8px; }
+  .quality-toggle { margin-left: auto; padding: 8px 8px; font-size: 7px; }
   .coordinates { gap: 3px; margin-left: 10px; font-size: 10px; }
   .coordinates .eyebrow { font-size: 7px; }
   .environment-dock { top: auto; right: 12px; bottom: calc(24px + clamp(104px, 30vw, 138px) + 84px); gap: 8px; padding: 6px 8px; }
@@ -276,6 +280,8 @@ h1 em { color: #e8c58f; font-weight: 500; }
 @media (max-width: 400px) {
   .topbar-note { display: none; }
   .coordinates { margin-left: 8px; }
+  .quality-toggle { padding: 7px 6px; font-size: 7px; }
+  .audio-toggle { padding: 7px 7px; font-size: 7px; }
   .environment-dock { right: 9px; }
   .guide-panel { max-height: 31dvh; }
 }
