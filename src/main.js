@@ -7,7 +7,14 @@ const DISCOVERY_RADIUS = 4;
 const EXPLORE_CELL_SIZE = 4;
 const EXPLORE_GRID_SIZE = Math.ceil((MAP_RANGE * 2) / EXPLORE_CELL_SIZE);
 const PROGRESS_KEY = "wanderlight-progress-v1";
-const clock = new THREE.Clock();
+const qualityToggle = document.querySelector("#quality-toggle");
+const lowPowerDevice =
+  (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+  window.matchMedia("(pointer: coarse)").matches;
+let lowQuality = lowPowerDevice;
+let elapsedTime = 0;
+const FRAME_INTERVAL = 1000 / 30;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#d9d8c4");
 scene.fog = new THREE.Fog("#d9d8c4", 56, 142);
@@ -16,10 +23,12 @@ const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 220);
 const renderer = new THREE.WebGLRenderer({
   canvas: document.querySelector("#world"),
   antialias: true,
-  powerPreference: "high-performance",
+  powerPreference: "low-power",
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowQuality ? 1 : 1.5));
+renderer.shadowMap.enabled = !lowQuality;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -29,8 +38,8 @@ const hemisphereLight = new THREE.HemisphereLight("#fff1d8", "#586d5a", 1.8);
 scene.add(hemisphereLight);
 const sunlight = new THREE.DirectionalLight("#ffe0a6", 2.85);
 sunlight.position.set(-32, 54, 24);
-sunlight.castShadow = true;
-sunlight.shadow.mapSize.set(2048, 2048);
+sunlight.castShadow = !lowQuality;
+sunlight.shadow.mapSize.set(lowQuality ? 512 : 1024, lowQuality ? 512 : 1024);
 sunlight.shadow.camera.left = -72;
 sunlight.shadow.camera.right = 72;
 sunlight.shadow.camera.top = 72;
@@ -808,7 +817,7 @@ function sampleSkyColor(phase, result) {
 
 let lastDisplayedMinute = -1;
 function updateWorldEnvironment(delta) {
-  const phase = (9 / 24 + clock.elapsedTime / dayCycleSeconds) % 1;
+  const phase = (9 / 24 + elapsedTime / dayCycleSeconds) % 1;
   const minutesOfDay = Math.floor(phase * 24 * 60);
   const hour = Math.floor(minutesOfDay / 60);
   const minute = minutesOfDay % 60;
@@ -856,23 +865,24 @@ function updateWorldEnvironment(delta) {
     material.color.set(daylight > 0.25 ? "#f4edda" : "#7989a4");
     material.opacity = (0.18 + daylight * 0.44) * (currentWeather === "rain" ? 0.78 : 1);
   });
-  fireflies.material.opacity = 0.24 + (1 - daylight) * (0.42 + (Math.sin(clock.elapsedTime * 2.3) + 1) * 0.1);
+  fireflies.material.opacity = 0.24 + (1 - daylight) * (0.42 + (Math.sin(elapsedTime * 2.3) + 1) * 0.1);
 
   const waterPositions = river.geometry.attributes.position;
   const basePositions = river.userData.basePositions;
   for (let index = 0; index < waterPositions.count; index += 1) {
     waterPositions.setY(
       index,
-      basePositions[index * 3 + 1] + Math.sin(clock.elapsedTime * 1.7 + index * 0.17) * 0.035,
+      basePositions[index * 3 + 1] + Math.sin(elapsedTime * 1.7 + index * 0.17) * 0.035,
     );
   }
   waterPositions.needsUpdate = true;
 
   rain.visible = currentWeather === "rain";
   if (rain.visible) {
-    for (let index = 0; index < rainCount; index += 1) {
+    const activeRainCount = lowQuality ? Math.ceil(rainCount * 0.4) : rainCount;
+    for (let index = 0; index < activeRainCount; index += 1) {
       const drop = rainDrops[index];
-      const fall = (clock.elapsedTime * 15 + drop.phase) % 12;
+      const fall = (elapsedTime * 15 + drop.phase) % 12;
       const x = position.x + drop.x;
       const z = position.z + drop.z;
       const top = position.y + 11 - fall;
@@ -918,6 +928,21 @@ const fireflies = new THREE.Points(
   }),
 );
 scene.add(fireflies);
+
+function setQualityMode(enabled) {
+  lowQuality = enabled;
+  qualityToggle.setAttribute("aria-pressed", String(lowQuality));
+  qualityToggle.textContent = `LOW · ${lowQuality ? "ON" : "OFF"}`;
+  qualityToggle.title = "Toggle low-power rendering mode";
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowQuality ? 1 : 1.5));
+  resize();
+  renderer.shadowMap.enabled = !lowQuality;
+  renderer.shadowMap.needsUpdate = true;
+  sunlight.castShadow = !lowQuality;
+  sunlight.shadow.mapSize.set(lowQuality ? 512 : 1024, lowQuality ? 512 : 1024);
+  rainGeometry.setDrawRange(0, (lowQuality ? Math.ceil(rainCount * 0.4) : rainCount) * 2);
+  fireflyGeometry.setDrawRange(0, lowQuality ? Math.ceil(fireflyCount * 0.55) : fireflyCount);
+}
 
 function createLantern(parent, x, y, z) {
   const group = new THREE.Group();
@@ -1268,6 +1293,8 @@ let saveTimer = 0;
 let lastExploredGridCell = null;
 let ambientAudio;
 const cameraLookTarget = new THREE.Vector3();
+const desiredCameraPosition = new THREE.Vector3();
+const lookAtTarget = new THREE.Vector3();
 let cameraReady = false;
 
 function saveProgress() {
@@ -1566,7 +1593,6 @@ function movePlayer(dx, dz) {
   if (!collides(nextX, position.z)) position.x = nextX;
   const nextZ = THREE.MathUtils.clamp(position.z + dz, -WORLD_LIMIT, WORLD_LIMIT);
   if (!collides(position.x, nextZ)) position.z = nextZ;
-  position.y = terrainHeight(position.x, position.z) + jumpHeight;
   const movedX = position.x - startX;
   const movedZ = position.z - startZ;
   const actualDistance = Math.hypot(movedX, movedZ);
@@ -1705,18 +1731,55 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-function animate() {
-  requestAnimationFrame(animate);
-  const delta = Math.min(clock.getDelta(), 0.05);
-  updateWorldEnvironment(delta);
+let frameHandle = null;
+let lastFrameTimestamp = 0;
+let environmentTimer = 0;
+let effectsTimer = 0;
+let hudTimer = 0;
+let shadowTimer = 0;
+let canvasVisible = true;
+
+function scheduleFrame() {
+  if (frameHandle !== null || document.hidden || !canvasVisible) return;
+  frameHandle = requestAnimationFrame(animate);
+}
+
+function stopRendering() {
+  if (frameHandle !== null) {
+    cancelAnimationFrame(frameHandle);
+    frameHandle = null;
+  }
+  lastFrameTimestamp = 0;
+}
+
+function animate(timestamp) {
+  frameHandle = null;
+  if (document.hidden || !canvasVisible) return;
+  if (lastFrameTimestamp && timestamp - lastFrameTimestamp < FRAME_INTERVAL - 1) {
+    scheduleFrame();
+    return;
+  }
+  const delta = lastFrameTimestamp
+    ? Math.min((timestamp - lastFrameTimestamp) / 1000, 0.05)
+    : FRAME_INTERVAL / 1000;
+  lastFrameTimestamp = timestamp;
+  elapsedTime += delta;
+  environmentTimer += delta;
+  effectsTimer += delta;
+  hudTimer += delta;
+  shadowTimer += delta;
+  if (environmentTimer >= 0.1) {
+    updateWorldEnvironment(environmentTimer);
+    environmentTimer = 0;
+  }
   handleMovement(delta);
   if (jumpHeight > 0 || jumpVelocity > 0) {
     jumpHeight = Math.max(0, jumpHeight + jumpVelocity * delta);
     jumpVelocity -= 18 * delta;
     if (jumpHeight === 0) jumpVelocity = 0;
   }
-  position.y = terrainHeight(position.x, position.z) + jumpHeight;
-  revealNearbyMap();
+  const groundHeight = terrainHeight(position.x, position.z);
+  position.y = groundHeight + jumpHeight;
   updateVisitState();
   saveTimer += delta;
   if (
@@ -1735,7 +1798,7 @@ function animate() {
   const turning = !moving && Math.abs(facingDelta) > 0.08;
   const locomotionState = jumpHeight > 0.08 ? "jump" : jogging ? "jog" : moving ? "walk" : turning ? "turn" : "idle";
   character.rotation.y += facingDelta * (1 - Math.exp(-delta * (moving ? 10 : 4)));
-  const gait = clock.elapsedTime * (locomotionState === "jog" ? 13 : 8.5);
+  const gait = elapsedTime * (locomotionState === "jog" ? 13 : 8.5);
   const stride = locomotionState === "jog" ? 0.72 : 0.48;
   legs.forEach((leg, index) => {
     const side = index === 0 ? 1 : -1;
@@ -1748,79 +1811,113 @@ function animate() {
   });
   bodyRig.position.y = moving
     ? Math.abs(Math.sin(gait * 0.5)) * (jogging ? 0.09 : 0.045)
-    : Math.sin(clock.elapsedTime * 1.7) * 0.018;
+    : Math.sin(elapsedTime * 1.7) * 0.018;
   bodyRig.rotation.z = moving ? Math.sin(gait) * 0.025 : 0;
   bodyRig.rotation.x = locomotionState === "jump" ? -0.07 : jogging ? -0.035 : 0;
   character.position.y = jumpHeight;
-  player.position.set(position.x, terrainHeight(position.x, position.z), position.z);
-  shadow.position.set(position.x, terrainHeight(position.x, position.z) + 0.07, position.z);
+  player.position.set(position.x, groundHeight, position.z);
+  shadow.position.set(position.x, groundHeight + 0.07, position.z);
   shadow.scale.setScalar(1 + jumpHeight * 0.1);
   shadow.material.opacity = jumpHeight > 0.05 ? 0.12 : moving ? 0.16 : 0.22;
-  playerHalo.position.set(position.x, terrainHeight(position.x, position.z) + 0.09, position.z);
-  playerHalo.scale.setScalar(1 + Math.sin(clock.elapsedTime * 2.4) * 0.04);
+  playerHalo.position.set(position.x, groundHeight + 0.09, position.z);
+  playerHalo.scale.setScalar(1 + Math.sin(elapsedTime * 2.4) * 0.04);
   playerHalo.material.opacity = moving ? 0.76 : 0.58;
 
-  const lookAt = new THREE.Vector3(position.x, position.y + 1.42, position.z);
+  lookAtTarget.set(position.x, position.y + 1.42, position.z);
   const distance = 9.2;
-  const desiredCamera = new THREE.Vector3(
-    lookAt.x + Math.sin(yaw) * Math.cos(pitch) * distance,
-    lookAt.y + Math.sin(pitch) * distance + 0.75,
-    lookAt.z + Math.cos(yaw) * Math.cos(pitch) * distance,
+  desiredCameraPosition.set(
+    lookAtTarget.x + Math.sin(yaw) * Math.cos(pitch) * distance,
+    lookAtTarget.y + Math.sin(pitch) * distance + 0.75,
+    lookAtTarget.z + Math.cos(yaw) * Math.cos(pitch) * distance,
   );
   if (!cameraReady) {
-    camera.position.copy(desiredCamera);
-    cameraLookTarget.copy(lookAt);
+    camera.position.copy(desiredCameraPosition);
+    cameraLookTarget.copy(lookAtTarget);
     cameraReady = true;
   } else {
-    camera.position.lerp(desiredCamera, 1 - Math.exp(-delta * 5.5));
-    cameraLookTarget.lerp(lookAt, 1 - Math.exp(-delta * 7.5));
+    camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-delta * 5.5));
+    cameraLookTarget.lerp(lookAtTarget, 1 - Math.exp(-delta * 7.5));
   }
   camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + 1.35);
   camera.lookAt(cameraLookTarget);
 
-  landmarks.forEach((place, index) => {
-    place.marker.position.y = terrainHeight(place.x, place.z) + 8.5 + Math.sin(clock.elapsedTime * 1.4 + index) * 0.13;
-    place.arrivalRings.forEach((ring) => {
-      if (!ring.visible) return;
-      ring.userData.age += delta;
-      const progress = ring.userData.age / 1.45;
-      if (progress >= 1) {
-        ring.visible = false;
-        return;
-      }
-      ring.scale.setScalar(0.7 + Math.max(0, progress) * 3.1);
-      ring.material.opacity = Math.max(0, 0.9 * (1 - progress));
+  if (effectsTimer >= 0.1) {
+    const effectsDelta = effectsTimer;
+    effectsTimer = 0;
+    landmarks.forEach((place, index) => {
+      place.marker.position.y = terrainHeight(place.x, place.z) + 8.5 + Math.sin(elapsedTime * 1.4 + index) * 0.13;
+      place.arrivalRings.forEach((ring) => {
+        if (!ring.visible) return;
+        ring.userData.age += effectsDelta;
+        const progress = ring.userData.age / 1.45;
+        if (progress >= 1) {
+          ring.visible = false;
+          return;
+        }
+        ring.scale.setScalar(0.7 + Math.max(0, progress) * 3.1);
+        ring.material.opacity = Math.max(0, 0.9 * (1 - progress));
+      });
     });
-  });
-  if (arrivalBurst.visible) {
-    burstAge += delta;
-    for (let index = 0; index < burstCount; index += 1) {
-      const velocity = burstVelocities[index];
-      velocity.y -= delta * 2.5;
-      burstPositions[index * 3] += velocity.x * delta;
-      burstPositions[index * 3 + 1] += velocity.y * delta;
-      burstPositions[index * 3 + 2] += velocity.z * delta;
+    if (arrivalBurst.visible) {
+      burstAge += effectsDelta;
+      for (let index = 0; index < burstCount; index += 1) {
+        const velocity = burstVelocities[index];
+        velocity.y -= effectsDelta * 2.5;
+        burstPositions[index * 3] += velocity.x * effectsDelta;
+        burstPositions[index * 3 + 1] += velocity.y * effectsDelta;
+        burstPositions[index * 3 + 2] += velocity.z * effectsDelta;
+      }
+      burstGeometry.attributes.position.needsUpdate = true;
+      arrivalBurst.material.opacity = Math.max(0, 1 - burstAge / 1.2);
+      if (burstAge >= 1.2) arrivalBurst.visible = false;
     }
-    burstGeometry.attributes.position.needsUpdate = true;
-    arrivalBurst.material.opacity = Math.max(0, 1 - burstAge / 1.2);
-    if (burstAge >= 1.2) arrivalBurst.visible = false;
+    clouds.forEach((cloud) => {
+      cloud.position.x += cloud.userData.drift * effectsDelta;
+      if (cloud.position.x > 62) cloud.position.x = -62;
+    });
+    const activeFireflies = lowQuality ? Math.ceil(fireflyCount * 0.55) : fireflyCount;
+    for (let index = 0; index < activeFireflies; index += 1) {
+      const fly = fireflyBasePositions[index];
+      fireflyPositions[index * 3 + 1] = fly.y + Math.sin(elapsedTime * 1.8 + fly.phase) * 0.34;
+      fireflyPositions[index * 3] = fly.x + Math.sin(elapsedTime * 0.55 + fly.phase) * 0.48;
+    }
+    fireflyGeometry.attributes.position.needsUpdate = true;
+    destinationRing.rotation.y += effectsDelta * 0.9;
   }
-  clouds.forEach((cloud) => {
-    cloud.position.x += cloud.userData.drift * delta;
-    if (cloud.position.x > 62) cloud.position.x = -62;
-  });
-  fireflyBasePositions.forEach((fly, index) => {
-    fireflyPositions[index * 3 + 1] = fly.y + Math.sin(clock.elapsedTime * 1.8 + fly.phase) * 0.34;
-    fireflyPositions[index * 3] = fly.x + Math.sin(clock.elapsedTime * 0.55 + fly.phase) * 0.48;
-  });
-  fireflyGeometry.attributes.position.needsUpdate = true;
-  destinationRing.rotation.y += delta * 0.9;
-  updateHud();
-  updateMap();
+  if (hudTimer >= 0.25) {
+    hudTimer = 0;
+    revealNearbyMap();
+    updateHud();
+    updateMap();
+  }
+  if (!lowQuality && shadowTimer >= 0.5) {
+    shadowTimer = 0;
+    renderer.shadowMap.needsUpdate = true;
+  }
   renderer.render(scene, camera);
+  scheduleFrame();
 }
 
-animate();
+qualityToggle.addEventListener("click", () => setQualityMode(!lowQuality));
+setQualityMode(lowQuality);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    keys.clear();
+    saveProgress();
+    stopRendering();
+  } else {
+    scheduleFrame();
+  }
+});
+
+const canvasVisibilityObserver = new IntersectionObserver(([entry]) => {
+  canvasVisible = entry.isIntersecting && entry.intersectionRatio > 0;
+  if (canvasVisible) scheduleFrame();
+  else stopRendering();
+});
+canvasVisibilityObserver.observe(renderer.domElement);
+scheduleFrame();
 window.addEventListener("pagehide", saveProgress);
 document.querySelector("#loading").classList.add("is-gone");
 showToast("Your little world is ready");
