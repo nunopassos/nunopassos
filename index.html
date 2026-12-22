@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="A small 3D pixel-art village to wander in." />
+    <meta name="description" content="A small 3D pixel-art world from snowy mountains to a sunny shore." />
     <meta name="theme-color" content="#172922" />
     <title>Wanderlight — a little village to wander</title>
   </head>
   <body>
     <main id="app">
-      <div id="world" aria-label="A three-dimensional pixel-art village"></div>
+      <div id="world" aria-label="A three-dimensional pixel-art village between snowy mountains and a sunny shore"></div>
       <header class="topbar">
         <a class="wordmark" href="./"><span aria-hidden="true">✳</span> WANDERLIGHT</a>
         <span class="topbar-note">A little world for the long way around</span>
@@ -21,19 +21,25 @@
         </div>
       </header>
       <aside class="guide-panel" aria-label="Field notes">
-        <div class="panel-kicker">✦ &nbsp; A QUIET PLACE TO BE</div>
-        <h1>Take the<br /><em>long way home.</em></h1>
-        <p>A little 3D village by the water. Follow a path, cross the bridge, or simply stay awhile. Nothing to finish here.</p>
+        <button id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-intro guide-details">ABOUT</button>
+        <div id="guide-intro">
+          <div class="panel-kicker">✦ &nbsp; A QUIET PLACE TO BE</div>
+          <h1>Take the<br /><em>long way home.</em></h1>
+          <p>From snowy mountain paths to a sunny shore, follow the river or simply stay awhile. Nothing to finish here.</p>
+        </div>
         <div class="nearby-place"><span class="place-mark">⌖</span><div><span class="eyebrow">NEARBY</span><strong id="nearest-name">Mossbell Village</strong><small id="nearest-note">The village is yours to wander</small></div></div>
-        <div class="field-footer">WASD / arrows to move · E to interact · R to shape a place · T to chat · M for map · B for bag</div>
-        <p class="slice-note">A small 3D slice of Wanderlight. Your original valley save stays safely in this browser.</p>
+        <div id="guide-details">
+          <div class="field-footer">WASD / arrows to move · E to interact · R to shape a place · T to chat · M for map · B for bag</div>
+          <p class="slice-note">A small 3D slice of Wanderlight. Your original valley save stays safely in this browser.</p>
+        </div>
       </aside>
       <section class="map-card" aria-label="Village map">
-        <div class="map-heading"><div><span class="eyebrow">FIELD MAP · NORTH UP</span><strong>Mossbell &amp; the river</strong></div><button id="map-toggle" type="button" aria-expanded="false" aria-controls="map-content">OPEN MAP</button></div>
+        <div class="map-heading"><div><span class="eyebrow">FIELD MAP · NORTH UP</span><strong>Mountains to the sea</strong></div><button id="map-toggle" type="button" aria-expanded="false" aria-controls="map-content">OPEN MAP</button></div>
         <div id="map-content" hidden>
           <p class="map-intro">Choose a place to see what is happening there.</p>
+          <p id="district-legend" class="map-intro" aria-label="Districts from west to east"></p>
           <div class="map-graphic">
-            <canvas id="minimap" width="480" height="360" aria-label="Map of the village, river, paths and your position"></canvas>
+            <canvas id="minimap" width="780" height="396" aria-label="Map of the mountains, forest, village, river, coast, paths and your position"></canvas>
             <div id="map-markers" aria-label="Places on the map"></div>
             <span id="map-player" aria-hidden="true"></span>
           </div>
@@ -53,7 +59,7 @@
       </section>
       <section id="village-panel" class="village-panel" aria-labelledby="panel-title" hidden>
             <div class="panel-heading"><div><span class="eyebrow">YOUR LITTLE VILLAGE</span><h2 id="panel-title">Your bag</h2></div><button id="panel-close" type="button">CLOSE</button></div>
-            <div class="inventory" aria-label="Your inventory">
+            <div id="inventory" class="inventory" aria-label="Your inventory">
               <div><strong id="inventory-seeds">3</strong><span>SEEDS</span></div>
               <div><strong id="inventory-turnips">2</strong><span>TURNIPS</span></div>
               <div><strong id="inventory-coins">6</strong><span>VILLAGE COINS</span></div>
@@ -66,6 +72,36 @@
             <div id="market-section" hidden>
               <p class="panel-copy">Trade as much or as little as you like. Village coins are local to this game, not real money.</p>
               <div id="trade-list" class="trade-list" role="group" aria-label="Market offers"></div>
+            </div>
+            <div id="warehouse-section" hidden>
+              <form id="warehouse-lock">
+                <p class="panel-copy">A four-digit village puzzle keeps this door closed. Ask Mara by the well for the clue.</p>
+                <p class="panel-copy">This is a local game puzzle, not a security or privacy feature.</p>
+                <label for="warehouse-code">Warehouse passcode</label>
+                <div class="lock-entry"><input id="warehouse-code" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required aria-describedby="warehouse-lock-help"><button type="submit">UNLOCK</button></div>
+                <p id="warehouse-lock-help" class="panel-copy">Enter four digits.</p>
+              </form>
+              <div id="warehouse-storage" hidden>
+                <p class="panel-copy">Store or withdraw one item at a time. Your supplies stay in this browser.</p>
+                <div id="warehouse-items" class="warehouse-items" role="group" aria-label="Warehouse supplies"></div>
+              </div>
+            </div>
+            <div id="gallery-section" hidden>
+              <p class="panel-copy">Three little views of the places we share. These original illustrated exhibits are part of the village, not photographs.</p>
+              <div class="gallery-exhibits">
+                <figure>
+                  <svg viewBox="0 0 96 60" role="img" aria-label="Pixel illustration of a snow-capped mountain and pines" shape-rendering="crispEdges"><rect width="96" height="60" fill="#b9d4ca"/><path d="M0 48H96V60H0Z" fill="#85a58d"/><path d="M8 48 34 8 60 48Z" fill="#708e91"/><path d="M22 27 34 8 46 27 40 24 34 29 28 24Z" fill="#edf3df"/><path d="M63 48 72 22 81 48ZM76 48 84 29 92 48Z" fill="#486f59"/></svg>
+                  <figcaption><strong>Frostpine</strong><span>Where the water begins.</span></figcaption>
+                </figure>
+                <figure>
+                  <svg viewBox="0 0 96 60" role="img" aria-label="Pixel illustration of a house by a river and bridge" shape-rendering="crispEdges"><rect width="96" height="60" fill="#bed6b4"/><rect y="38" width="96" height="22" fill="#91aa78"/><path d="M58 0H72V60H58Z" fill="#79b5ac"/><path d="M50 39H81V45H50Z" fill="#a47755"/><path d="M8 30 25 15 42 30Z" fill="#ad6b50"/><rect x="12" y="30" width="26" height="19" fill="#e7c89b"/><rect x="22" y="36" width="7" height="13" fill="#735441"/></svg>
+                  <figcaption><strong>Willowmere</strong><span>A crossing and a place to meet.</span></figcaption>
+                </figure>
+                <figure>
+                  <svg viewBox="0 0 96 60" role="img" aria-label="Pixel illustration of a sunny beach and sea" shape-rendering="crispEdges"><rect width="96" height="60" fill="#efd6a5"/><rect y="37" width="96" height="23" fill="#e2c48c"/><path d="M57 0H96V60H73L65 45 70 28 61 16Z" fill="#79bcb1"/><rect x="13" y="9" width="10" height="10" fill="#f3d87f"/><path d="M24 50V29M14 30H35" stroke="#ad735a" stroke-width="3"/><path d="M10 29H39L34 23H15Z" fill="#d98f79"/></svg>
+                  <figcaption><strong>Sunshore</strong><span>The river finds the sea.</span></figcaption>
+                </figure>
+              </div>
             </div>
             <p id="panel-local-help" class="panel-copy"></p>
             <p id="panel-message" class="panel-message" role="status" aria-live="polite"></p>

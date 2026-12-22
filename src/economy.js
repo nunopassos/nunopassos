@@ -1,5 +1,6 @@
 export const GROW_MS = 30_000;
 export const PLOT_COUNT = 3;
+export const WAREHOUSE_ITEMS = ["seeds", "turnips", "coins"];
 export const TRADES = {
   buySeed: { label: "Buy 1 seed · 2 coins", cost: { coins: 2 }, gain: { seeds: 1 } },
   buyTurnip: { label: "Buy 1 turnip · 4 coins", cost: { coins: 4 }, gain: { turnips: 1 } },
@@ -17,6 +18,27 @@ export function readEconomy(saved, now = Date.now()) {
     return Number.isFinite(time) && time >= 0 ? Math.min(time, now) : null;
   });
   return { inventory, plots };
+}
+export function readWarehouse(saved) {
+  const inventory = Object.fromEntries(WAREHOUSE_ITEMS.map((item) => [
+    item, Number.isSafeInteger(saved?.inventory?.[item]) && saved.inventory[item] >= 0 ? saved.inventory[item] : 0,
+  ]));
+  return { unlocked: saved?.unlocked === true, inventory };
+}
+export function unlockWarehouse(warehouse, passcode) {
+  if (passcode !== "3314") return { ok: false, message: "That code doesn't fit. Mara by the well has a clue." };
+  warehouse.unlocked = true;
+  return { ok: true, message: "The warehouse is open." };
+}
+export function transferWarehouse(economy, warehouse, item, direction) {
+  if (!warehouse.unlocked) return { ok: false, message: "Unlock the warehouse first." };
+  if (!WAREHOUSE_ITEMS.includes(item) || !["store", "withdraw"].includes(direction)) return { ok: false, message: "That transfer isn't available." };
+  const from = direction === "store" ? economy.inventory : warehouse.inventory;
+  const to = direction === "store" ? warehouse.inventory : economy.inventory;
+  if (from[item] < 1) return { ok: false, message: `No ${item} to ${direction}.` };
+  if (to[item] >= Number.MAX_SAFE_INTEGER) return { ok: false, message: `There is no room for more ${item}.` };
+  from[item]--; to[item]++;
+  return { ok: true, message: `${direction === "store" ? "Stored" : "Withdrew"} 1 ${item === "seeds" ? "seed" : item === "turnips" ? "turnip" : "coin"}.` };
 }
 export function plotState(plantedAt, now = Date.now()) {
   if (plantedAt === null) return "empty";

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GROW_MS, readEconomy, plotState, plant, harvest, trade } from "./economy.js";
+import { GROW_MS, readEconomy, readWarehouse, unlockWarehouse, transferWarehouse, plotState, plant, harvest, trade } from "./economy.js";
 import { SAVE_KEY, OLD_SAVE_KEY, readProgress } from "./world.js";
 
 test("planting consumes a seed and only a ready crop can be harvested", () => {
@@ -57,4 +57,40 @@ test("existing saves migrate and planted crops survive reload with elapsed time"
 test("malformed inventory and future timestamps are bounded on load", () => {
   const economy = readEconomy({ inventory: { seeds: -1, turnips: "4", coins: 0 }, plots: [5000, -1, null] }, 1000);
   assert.deepEqual(economy, { inventory: { seeds: 3, turnips: 2, coins: 0 }, plots: [1000, null, null] });
+});
+
+test("warehouse unlock and transfers preserve supplies and reject invalid actions", () => {
+  const economy = readEconomy(null), warehouse = readWarehouse(null);
+  assert.equal(transferWarehouse(economy, warehouse, "seeds", "store").ok, false);
+  assert.equal(unlockWarehouse(warehouse, "3315").ok, false);
+  assert.equal(warehouse.unlocked, false);
+  assert.equal(unlockWarehouse(warehouse, "3314").ok, true);
+  for (const item of ["seeds", "turnips", "coins"]) {
+    const before = economy.inventory[item];
+    assert.equal(transferWarehouse(economy, warehouse, item, "store").ok, true);
+    assert.equal(economy.inventory[item], before - 1);
+    assert.equal(warehouse.inventory[item], 1);
+    assert.equal(transferWarehouse(economy, warehouse, item, "withdraw").ok, true);
+    assert.equal(economy.inventory[item], before);
+    assert.equal(transferWarehouse(economy, warehouse, item, "withdraw").ok, false);
+  }
+  assert.equal(transferWarehouse(economy, warehouse, "seeds", "invalid").ok, false);
+  assert.equal(transferWarehouse(economy, warehouse, "unknown", "store").ok, false);
+  warehouse.inventory.seeds = Number.MAX_SAFE_INTEGER;
+  assert.equal(transferWarehouse(economy, warehouse, "seeds", "store").ok, false);
+  assert.equal(economy.inventory.seeds, 3);
+  economy.inventory.seeds = Number.MAX_SAFE_INTEGER;
+  assert.equal(transferWarehouse(economy, warehouse, "seeds", "withdraw").ok, false);
+  assert.equal(warehouse.inventory.seeds, Number.MAX_SAFE_INTEGER);
+});
+
+test("warehouse state validates malformed saves and persists with village progress", () => {
+  assert.deepEqual(readWarehouse({ unlocked: "true", inventory: { seeds: -1, turnips: "4", coins: 3 } }),
+    { unlocked: false, inventory: { seeds: 0, turnips: 0, coins: 3 } });
+  const saved = { x: -4, z: 11.8, waypoint: 10, improvements: [true, false, true], economy: readEconomy(null), warehouse: { unlocked: true, inventory: { seeds: 7, turnips: 2, coins: 5 } } };
+  const loaded = readProgress({ getItem: (key) => key === SAVE_KEY ? JSON.stringify(saved) : null });
+  assert.deepEqual(loaded.warehouse, saved.warehouse);
+  assert.deepEqual(loaded.economy, saved.economy);
+  assert.deepEqual(loaded.improvements, saved.improvements);
+  assert.equal(loaded.waypoint, 10);
 });

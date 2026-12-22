@@ -12,7 +12,7 @@ Browse [my repositories](https://github.com/nunopassos?tab=repositories). Found 
 
 ## Wanderlight
 
-This repository also contains **Wanderlight**, a small 3D pixel-art village to wander.
+This repository also contains **Wanderlight**, a small 3D pixel-art world to wander.
 
 ```sh
 npm install
@@ -33,10 +33,25 @@ non-denominational place for reflection, with no required practice.
 Open the field map (or press **M**) to inspect village places, their actual
 state, and set or clear a waypoint. Map interactions require you to visit the
 place; the waypoint gives a straight-line compass direction, not a route or
-teleport. Cross the river at the bridge. Open **BAG** (or press **B**) to see
+teleport. A forest road and clearing lie west of the square, where the path
+climbs through foothill pines to the snowy overlook and headwaters. A sandy path
+leads east from the orchard to the beach. The river begins in the mountains,
+passes the village and reaches the sea; cross it at the village bridge. The
+water and the world's visible edges cannot be crossed. Open **BAG** (or press **B**) to see
 your supplies, and close the map or bag with its button or **Escape**.
-The main street links the market square and bridge; narrower paths lead to
-front doors, the garden, orchard and grove. You may also walk on open grass.
+The map names five districts from west to east: Alpine Catchment, Pinewood
+Foothills, Working Village, Quiet Quarter & Orchard, and Dunes & Sunshore.
+The primary street crosses the bridge; narrower district lanes and doorstep
+paths connect the square, supply lane, homes, orchard and grove. You may also
+walk on open grass.
+
+Visit the **warehouse** beside the garden and ask Mara at the well for its
+four-digit clue. Once unlocked, you can store and withdraw seeds, turnips and
+coins, one at a time. The unlock and supplies are saved in this browser. The
+passcode is a game puzzle implemented on the client, **not security or privacy
+protection**; don't use a real password. The **gallery** by the east-bank green
+opens a panel of three original illustrated village scenes. Both buildings
+open panels from their doorsteps; they do not have walkable interiors.
 
 Start with **3 seeds, 2 turnips and 6 village coins**. In the garden, plant
 one seed per plot; after 30 seconds of real time (including time away),
@@ -58,6 +73,10 @@ scenery; only the turnip plots can be harvested. Garden growth uses the device
 clock and is not synchronized across devices. The three fixed improvements
 are decorative and reversible (the bench cannot be sat on).
 
+The snowy mountain and beach are new handcrafted areas, not recreations of
+the former valley regions. Their weather is static, the sea is not swimmable,
+and their scenic pause interactions do not create or change resources.
+
 The former valley's moving villagers and wildlife, changing weather and
 daylight, animated water, optional ambient sound, name/color/mood editor,
 trace undo, and keyboard zoom shortcuts, pinch and scroll zoom are not in this
@@ -69,3 +88,7 @@ If a previous village position is now obstructed, the player is placed nearby
 and notified; other village progress is preserved.
 All artwork is original generated geometry. WebGL is required. Run
 `npm test` for focused world and save checks.
+
+On touch devices, use the directional pad to move and the star to interact.
+The compact nearby card has an **ABOUT** button for the full field notes.
+The graphics stay still when idle; **DETAIL** lowers resolution when needed.
